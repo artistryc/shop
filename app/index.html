@@ -130,7 +130,42 @@
    ARTISTRYC_PRIVACY_URL  : link to your privacy policy (shown in the cookie notice). Leave '' to hide the link.
    ADS_WITHOUT_CONSENT    : what happens when a visitor says No. 'npa' = Google shows non-personalised ads only. 'off' = no ads at all.
    GA_ID / AD_CLIENT      : your Google Analytics and AdSense ids. */
-window.ARTISTRYC_PLATFORM_URL = 'https://script.google.com/macros/s/AKfycbwa2ZmIIssAeupINr2X2Fyo55ZuFXtLJWXPYZdo0CBKLDibHL69TNewfWIdtXXCREf3/exec';
+/*AC_FAILOVER_START*/
+function ACFailover(spec) {
+  var list = String(spec || '').split(/[\s,]+/).filter(function (u) { return /^https:\/\//.test(u); });
+  if (list.length < 2) return list.length ? list[0] : String(spec || '');
+  var W = window, real = W.fetch && W.fetch.bind(W); if (!real) return list[0];
+  var KEY = 'ac_fo_' + list[0].slice(-24), bad = {}, now = function () { return Date.now(); };
+  var pref = function () { try { var p = JSON.parse(sessionStorage.getItem(KEY) || 'null'); if (p && p.until > now() && list.indexOf(p.url) !== -1) return p.url; } catch (e) { /* no storage */ } return ''; };
+  var remember = function (u) { try { sessionStorage.setItem(KEY, JSON.stringify({ url: u, until: now() + 300000 })); } catch (e) { /* no storage */ } };
+  var groups = W.__acFailover = W.__acFailover || [], prev = W.fetch;
+  groups.push(list);
+  if (!W.__acFailoverInstalled) {
+    W.__acFailoverInstalled = true;
+    W.fetch = function (input, init) {
+      var url = typeof input === 'string' ? input : (input && input.url) || '', g = null, i, base = url.split('?')[0];
+      for (i = 0; i < groups.length; i++) if (groups[i].indexOf(base) !== -1) { g = groups[i]; break; }
+      if (!g) return prev.apply(W, arguments);
+      var query = url.indexOf('?') !== -1 ? url.slice(url.indexOf('?')) : '', body = init && init.body;
+      if (body !== undefined && body !== null && typeof body !== 'string') return prev.apply(W, arguments);   // a stream can be sent only once
+      var first = pref() || base, order = [first].concat(g.filter(function (u) { return u !== first; }));
+      var down = function (u) { return bad[u] && bad[u] > now(); }; order.sort(function (a, b) { return (down(a) ? 1 : 0) - (down(b) ? 1 : 0); });
+      var seen = {}, attempt = function (n) {
+        var u = order[n], last = n === order.length - 1;
+        return prev.call(W, u + query, init).then(function (res) {
+          var json = /json/i.test((res.headers && res.headers.get && res.headers.get('content-type')) || '');
+          if (res.status < 500 && (json || query || (init && init.method && String(init.method).toUpperCase() === 'GET'))) { remember(u); return res; }
+          bad[u] = now() + 60000; if (last) return res; return attempt(n + 1);
+        }, function (err) { bad[u] = now() + 60000; if (last) throw err; return attempt(n + 1); });
+      };
+      return attempt(0);
+    };
+  }
+  return list[0];
+}
+/*AC_FAILOVER_END*/
+/* More than one address? Put them in the quotes separated by commas: 'https://.../exec, https://.../exec'. The first is tried first. */
+window.ARTISTRYC_PLATFORM_URL = ACFailover('https://script.google.com/macros/s/AKfycbwa2ZmIIssAeupINr2X2Fyo55ZuFXtLJWXPYZdo0CBKLDibHL69TNewfWIdtXXCREf3/exec');
 window.ARTISTRYC_PRIVACY_URL = 'https://shop.artistryc.in/privacy/';
 /* PRIVACY + SPEED: Google Analytics and Google Ads load only AFTER the visitor accepts (or, for ads, declines in 'npa' mode),
    and never during the first screen. gtag() calls made earlier are queued. */
@@ -910,19 +945,45 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
         }
         // Lean catalog: the grid loads without long descriptions and extra photos. They arrive (a tiny file) when a product is opened.
         async function loadDetails_(item) {
-            if (!item || !item._url) return;
+            if (!item || !item._url || window.__catalogSource === 'database') return;   // the live database list already carries the full text and photos
             const r = await fetch(item._url + 'd.json'); if (!r.ok) return; const d = await r.json();
             if (d && typeof d === 'object') ['desc', 'additionalImages', 'shopperTip', 'externalLink'].forEach(k => { if (d[k] !== undefined) item[k] = d[k]; });
         }
         async function openModalWhenDetails_(item, id) {
             const pend = loadDetails_(item).catch(() => {}); try { await Promise.race([pend, new Promise(r => setTimeout(r, 2500))]); } catch (e) { /* show what we have */ } item._full = true; openModal(id); pend.then(() => { if (currentItem === item && item.desc) { const el = document.getElementById('mDesc'), b = document.getElementById('readMoreBtn'); if (el && el.innerText !== item.desc) { el.innerText = item.desc; if (b) b.style.display = el.scrollHeight > el.clientHeight + 2 ? 'flex' : 'none'; } } });
         }
+        /* ===== Live database first, GitHub as backup =====
+           The shop asks your Apps Script (the database) for the live product list first. If that is slow (over 6 seconds), down, empty or the platform address
+           is not set, it uses GitHub exactly as before (lean file, GitHub Pages, jsDelivr, GitHub raw, then the Google Sheet CSV).
+           After a failed try the shop skips the database for 5 minutes on that device, so a database outage never makes every page wait.
+           Set LIVE_CATALOG_ORDER to 'github-first' to go back to the old order (GitHub first, database only if GitHub fails). */
+        const LIVE_CATALOG_ORDER = 'db-first', LIVE_TIMEOUT_MS = 6000, LIVE_PAUSE_MS = 300000, LIVE_PAUSE_KEY = 'ac_live_pause_v1';
+        async function fetchLiveCatalog_() {
+            const U = window.ARTISTRYC_PLATFORM_URL || '';
+            if (!/^https:\/\//.test(U)) throw new Error('no platform address set');
+            let until = 0; try { until = Number(localStorage.getItem(LIVE_PAUSE_KEY) || 0); } catch (e) { /* storage blocked: no pause */ }
+            if (until > Date.now()) throw new Error('skipped: the database did not answer a moment ago');
+            const ctl = ('AbortController' in window) ? new AbortController() : null, timer = ctl ? setTimeout(() => ctl.abort(), LIVE_TIMEOUT_MS) : null;
+            try {
+                const resp = await fetch(U, { method: 'POST', body: JSON.stringify({ route: 'liveFeed', payload: { kind: 'products' } }), signal: ctl ? ctl.signal : undefined });
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const r = await resp.json();
+                if (!r || r.ok !== true || !Array.isArray(r.data) || !r.data.length) throw new Error((r && r.error && r.error.message) || 'empty or invalid answer');
+                window.__catalogSource = 'database';
+                return r.data;
+            } catch (e) {
+                try { localStorage.setItem(LIVE_PAUSE_KEY, String(Date.now() + LIVE_PAUSE_MS)); } catch (e2) { /* fine */ }
+                throw (e && e.name === 'AbortError') ? new Error('timed out after ' + (LIVE_TIMEOUT_MS / 1000) + 's') : e;
+            } finally { if (timer) clearTimeout(timer); }
+        }
         async function loadCatalog_() {
             const sources = [
+                ...((!FEED_PUBLIC_KEY && LIVE_CATALOG_ORDER === 'db-first') ? [{ name: 'Live database', fn: fetchLiveCatalog_ }] : []),   // 1st: the database. GitHub below is the backup
                 ...((SEO_SITE_URL && !FEED_PUBLIC_KEY) ? [{ name: 'Lean catalog', fn: () => fetchJsonCatalog_(SEO_SITE_URL + '/catalog-lite.json', 'no-cache') }] : []),   // small file first; the full feeds below remain the fallback
                 { name: 'GitHub Pages', fn: () => fetchJsonCatalog_(GITHUB_PAGES_JSON) },
                 { name: 'jsDelivr', fn: () => fetchJsonCatalog_(JSDELIVR_JSON) },
                 { name: 'GitHub raw', fn: () => fetchJsonCatalog_(RAW_GITHUB_JSON) },
+                ...((!FEED_PUBLIC_KEY && LIVE_CATALOG_ORDER !== 'db-first') ? [{ name: 'Live database', fn: fetchLiveCatalog_ }] : []),
                 { name: 'Google Sheets CSV', fn: fetchCsvCatalog_ }
             ];
             for (const source of sources) {
@@ -1020,7 +1081,7 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
             }).catch(() => {});
 
             try {
-                allData = prepItems_(await loadCatalog_()); // full dataset (GitHub → jsDelivr → CSV) supersedes the fast preview
+                allData = prepItems_(await loadCatalog_()); // full dataset (database → GitHub → jsDelivr → CSV) supersedes the fast preview
                 // Every pin needs its sheet row for ordering. The live feed carries one; the built-in snapshot does not,
                 // so use its position (the snapshot is stored in sheet order).
                 allData.forEach((x, i) => { if (x._row === undefined) x._row = i; if (!x.id) x.id = 'row-' + x._row; }); // a pin with no id can't be opened or told apart
@@ -2653,7 +2714,7 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
                     captchaToken: (hq && hq.token()) || (tok ? tok.value : ''), customer: { name: form.name.value, phone: form.phone.value, email: form.email.value, line1: form.line1.value, city: form.city.value, state: form.state.value, pincode: form.pincode.value } } };
                 try {
                     const r = await fetch(PLATFORM_API_URL, { method: 'POST', body: JSON.stringify(body) }).then(x => x.json());
-                    if (!r || !r.ok) { if (hq) hq.reset(); payNote_((r && r.error && r.error.message) || 'Could not start the payment. Please order on WhatsApp.', true); go.disabled = false; return; }
+                    if (!r || !r.ok) { if (hq) hq.reset(); payNote_(((r && r.error && r.error.message) || 'Could not start the payment.') + (!r || !r.error || r.error.code === 'internal' || r.error.code === 'bad_request' ? ' You can also order on WhatsApp.' : ''), true); go.disabled = false; return; }
                     safeLocalStorageSet_('artistryc_pay', JSON.stringify({ orderId: r.data.orderId, track: r.data.track }));
                     gtag('event', 'begin_checkout', { currency: 'INR', value: total, method: 'online', items: cart.map(c => ({ item_id: c.id, item_name: c.title, item_brand: c.vendor, price: c.price, quantity: c.qty })) });
                     if (window.track_) { window.track_('pay_online_click', { v: cart[0].vendor, val: total }); }
