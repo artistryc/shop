@@ -78,6 +78,8 @@ const DEFAULTS = {
   itemWord: 'products',      // wording on Google pages: "All products", "Newest products"
   gtmContainerId: '',   // e.g. GTM-XXXXXXX : Google Tag Manager on every product page (add any custom code inside GTM)
   categoryPageSize: 60,
+  seoGate: true,               // true = offer Google only pages worth indexing (see the quality gate below); false = offer every page as before
+  minDescriptionChars: 60,     // a description shorter than this does not count as real text
   sitemapChunk: 2000,
   firstPageCount: 24,
   askAndOrderAvailability: 'in_stock',   // in_stock | out_of_stock | backorder
@@ -195,7 +197,15 @@ function availabilityOf(it) {
   return cfg.askAndOrderAvailability;
 }
 const SCHEMA_AVAIL = { in_stock: 'https://schema.org/InStock', out_of_stock: 'https://schema.org/OutOfStock', backorder: 'https://schema.org/BackOrder', preorder: 'https://schema.org/PreOrder' };
-const lastmodOf = it => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(it.dateAdded || '')); return m ? m[1] : new Date().toISOString().slice(0, 10); };
+// The date a product was added, in the form Google wants. An unknown date gives '' (no lastmod tag): a made-up date such as "today" on every page makes Google stop trusting all the dates.
+const lastmodOf = it => {
+  const v = String(it.dateAdded || '').trim(); let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v), y, mo, d;
+  if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/.exec(v))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  else return '';
+  const t = Date.UTC(y, mo - 1, d); if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31) || y < 2015 || t > Date.now() + 864e5) return '';
+  return new Date(t).toISOString().slice(0, 10);
+};
 
 // ---------- read the products ----------
 function readProducts() {
@@ -245,6 +255,47 @@ try { for (const t of (JSON.parse(fs.readFileSync(path.join(repoDir, cfg.typesFi
 const typeOfItem = it => (it.type && TYPES[it.type]) || null;
 try { DIRECTORY = JSON.parse(fs.readFileSync(path.join(repoDir, cfg.directoryFile), 'utf8')); if (!Array.isArray(DIRECTORY)) DIRECTORY = []; } catch (e) { /* no vendor directory yet */ }
 
+
+// ---------- quality gate: which pages are offered to Google ----------
+// Google skips pages that are the same as another page, have no price, or have almost no text of their own. Offering thousands of those makes Google
+// slow down on the whole site. So:
+//   - duplicate products (same photo, or same title + category + price) -> ONE is offered; the others stay reachable but point to it (rel=canonical) and are not in the sitemap
+//   - products with no price, or with no real description -> the page still works for shoppers but says noindex and is not in the sitemap, until the seller fills it in
+// Nothing is deleted. Set "seoGate": false in seo/site.config.json to switch the gate off.
+const GATE = new Map();   // item -> { status: 'duplicate' | 'no-price' | 'thin', keeper }
+const gateOn = cfg.seoGate !== false, MINDESC = Number(cfg.minDescriptionChars) || 60;
+const normTitle = s => cleanTitle(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const normImg = u => String(u || '').split('#')[0].split('?')[0].toLowerCase();
+const hasRealText = it => { const d = plain(it.desc); return (d.length >= MINDESC && !FILLER.has(d)) || String(it.shopperTip || '').trim().length >= 40; };
+const qualityScore = it => (Number(it.price) > 0 ? 1000 : 0) + (hasRealText(it) ? 500 : 0) + (it.stock === 'Out of Stock' ? 0 : 100) + Math.min(plain(it.desc).length, 99) + Math.min(Array.isArray(it.additionalImages) ? it.additionalImages.length : 0, 9);
+const DUP_GROUPS = [], BIG_GROUPS = [];
+if (gateOn) {
+  const parent = items.map((_, i) => i), find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }, first = new Map();
+  items.forEach((it, i) => {
+    const keys = ['i:' + normImg(it.img)], nt = normTitle(it.title); if (nt) keys.push('t:' + nt + '|' + (it.category || '') + '|' + (Number(it.price) || 0));
+    keys.forEach(k => { if (first.has(k)) parent[find(i)] = find(first.get(k)); else first.set(k, i); });
+  });
+  const groups = new Map(); items.forEach((it, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(it); });
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    if (g.length > 10) { BIG_GROUPS.push(g); continue; }   // ten or more sharing one photo is probably a placeholder photo, not real duplicates: not collapsed
+    g.sort((a, b) => qualityScore(b) - qualityScore(a) || a._row - b._row || String(a.id).localeCompare(String(b.id)));
+    DUP_GROUPS.push(g); g.slice(1).forEach(x => GATE.set(x, { status: 'duplicate', keeper: g[0] }));
+  }
+  for (const it of items) if (!GATE.has(it)) { if (!(Number(it.price) > 0)) GATE.set(it, { status: 'no-price' }); else if (!hasRealText(it)) GATE.set(it, { status: 'thin' }); }
+}
+const statusOf = it => (GATE.get(it) || {}).status || 'ok';
+let listed = items.filter(it => statusOf(it) === 'ok');
+if (gateOn && !listed.length) { warn('The quality gate would leave no page for Google (no product has a price and a real description), so it is off for this build. Fill in prices and descriptions.'); listed = items.filter(it => statusOf(it) !== 'duplicate'); }
+if (gateOn) { if (BIG_GROUPS.length) warn(BIG_GROUPS.length + ' group(s) of more than 10 products share a photo or title+price (for example a placeholder photo). They are NOT treated as duplicates; check the first: ' + BIG_GROUPS[0].slice(0, 3).map(x => x.id).join(', ')); }
+// what a page tells Google: its own address, or the address of the product it duplicates, or noindex while it is thin
+function indexMode(it) {
+  const g = GATE.get(it);
+  if (!g) return { canon: urlOf(it) };
+  if (g.status === 'duplicate' && statusOf(g.keeper) === 'ok') return { canon: urlOf(g.keeper) };
+  return { canon: urlOf(it), robots: 'noindex,follow' };
+}
+
 // unique web addresses, or stop (a clash would make two products share one page)
 const slugOf = new Map(), seen = new Map();
 for (const it of items) {
@@ -255,7 +306,8 @@ for (const it of items) {
 const urlOf = it => cfg.siteUrl + '/p/' + slugOf.get(it) + '/';
 
 const cats = new Map();
-for (const it of items) { const c = it.category || 'Other'; if (!cats.has(c)) cats.set(c, []); cats.get(c).push(it); }
+for (const it of listed) { const c = it.category || 'Other'; if (!cats.has(c)) cats.set(c, []); cats.get(c).push(it); }
+for (const it of items) { const c = it.category || 'Other'; if (!cats.has(c)) cats.set(c, items.filter(x => (x.category || 'Other') === c && statusOf(x) !== 'duplicate')); }   // a category with no good page yet still gets a page, so no link points nowhere
 const catSlugs = new Map([...cats.keys()].map(c => [c, slugify(c) || 'other']));
 const catUrl = (c, page) => cfg.siteUrl + '/category/' + catSlugs.get(c) + '/' + (page > 1 ? 'page/' + page + '/' : '');
 
@@ -331,6 +383,7 @@ const vendorUrl = code => vendorSlugs.has(code) ? cfg.siteUrl + '/vendor/' + ven
 const vendorLink = it => vendorUrl(it.vendorCode) ? `<a href="${esc(vendorUrl(it.vendorCode))}">${esc(it.vendor || cfg.brandName)}</a>` : esc(it.vendor || cfg.brandName);
 const catIndex = new Map();   // item -> [list, position]
 for (const [c, list] of cats) list.forEach((it, i) => catIndex.set(it, [list, i]));
+for (const it of items) if (!catIndex.has(it)) { const g = GATE.get(it), k = g && g.keeper && catIndex.get(g.keeper); catIndex.set(it, k || [cats.get(it.category || 'Other') || [], -1]); }   // pages that are not offered to Google still get neighbours
 
 // "Filter" row: every category as a chip (the current one highlighted), biggest first. Works without JavaScript.
 function filterChips(current) {
@@ -369,7 +422,8 @@ function productPage(it) {
   for (let d = 1; related.length < 8 && d < list.length; d++) { if (list[pos - d]) related.push(list[pos - d]); if (related.length < 8 && list[pos + d]) related.push(list[pos + d]); }
   const tags = tagList(it).slice(0, 10), cols = colorsOf(it), sizes = sizesOf(it);
   const stockLine = avail === 'out_of_stock' ? 'Currently out of stock.' : (avail === 'backorder' ? 'Pre-order: message us for the delivery date.' : 'Order on WhatsApp to confirm size, colour and delivery.');
-  let h = head({ title: title + ' | ' + cfg.brandName, description: metaDesc, canonical: url, image: images[0], ogType: 'product', gtm: (dirByCode.get(it.vendorCode) || {}).gtm, ld: [product, crumbs] });
+  const mode = indexMode(it);
+  let h = head({ title: title + ' | ' + cfg.brandName, description: metaDesc, canonical: mode.canon, robots: mode.robots, image: images[0], ogType: 'product', gtm: (dirByCode.get(it.vendorCode) || {}).gtm, ld: [product, crumbs] });
   const prevIt = list[pos - 1], nextIt = list[pos + 1];
   const back = `<a href="${esc(catUrl(cat, 1))}" onclick="if(document.referrer&&document.referrer.indexOf(location.host)>-1&&history.length>1){history.back();return false}">&lsaquo; Back</a>`;
   const pn = `<div class="pn">${back}<span class="mid"><a class="${prevIt ? '' : 'dis'}" ${prevIt ? `href="${esc(urlOf(prevIt))}" rel="prev"` : 'aria-disabled="true"'}>&lsaquo; Previous</a><a class="${nextIt ? '' : 'dis'}" ${nextIt ? `href="${esc(urlOf(nextIt))}" rel="next"` : 'aria-disabled="true"'}>Next &rsaquo;</a></span></div>`;
@@ -415,7 +469,7 @@ function categoryPage(c, list, page, pages) {
     mainEntity: { '@type': 'ItemList', itemListElement: slice.map((it, i) => ({ '@type': 'ListItem', position: (page - 1) * cfg.categoryPageSize + i + 1, url: urlOf(it) })) } },
   { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
     { '@type': 'ListItem', position: 1, name: 'Home', item: cfg.siteUrl + '/' }, { '@type': 'ListItem', position: 2, name: c, item: catUrl(c, 1) }] }];
-  let h = head({ title, description, canonical: url, ld });
+  let h = head({ title, description, canonical: url, ld, robots: list.some(x => statusOf(x) === 'ok') ? undefined : 'noindex,follow' });
   h = h.replace('</head>', (page > 1 ? `<link rel="prev" href="${esc(catUrl(c, page - 1))}">` : '') + (page < pages ? `<link rel="next" href="${esc(catUrl(c, page + 1))}">` : '') + '</head>');
   h += pageTop() + `<div class="wrap"><nav class="crumbs"><a href="${esc(cfg.siteUrl)}/">Home</a> &rsaquo; ${esc(c)}</nav>${filterChips(c)}<h1>${esc(c)}</h1><p class="muted">${list.length} ${WORD}. Tap a product for the price and to order on WhatsApp.</p><div class="grid" style="margin-top:14px">`;
   h += slice.map((it, i) => cardHtml(it, i < 2)).join('') + '</div>' + pagerHtml(c, page, pages) + '</div>' + pageBottom();
@@ -428,7 +482,7 @@ function homePage() {
   let h = head({ title: cfg.brandName + ' | ' + cfg.tagline, description, canonical: cfg.siteUrl + '/' + LP + '/', ld });
   h += pageTop() + `<div class="wrap"><h1>${esc(cfg.brandName)}: ${esc(cfg.tagline)}</h1><p class="muted">Shop by category</p><ul class="chips">`;
   h += [...cats.entries()].sort((a, b) => b[1].length - a[1].length).map(([c, l]) => `<li><a href="${esc(catUrl(c, 1))}">${esc(c)} (${l.length})</a></li>`).join('');
-  h += '</ul><h2>Newest ' + WORD + '</h2><div class="grid">' + items.slice(0, cfg.categoryPageSize).map((it, i) => cardHtml(it, i < 2)).join('') + '</div></div>' + pageBottom();
+  h += '</ul><h2>Newest ' + WORD + '</h2><div class="grid">' + listed.slice(0, cfg.categoryPageSize).map((it, i) => cardHtml(it, i < 2)).join('') + '</div></div>' + pageBottom();
   return h;
 }
 
@@ -441,7 +495,7 @@ for (const [c, list] of cats) {
   const pages = Math.max(1, Math.ceil(list.length / cfg.categoryPageSize));
   for (let p = 1; p <= pages; p++) {
     write('category/' + catSlugs.get(c) + '/' + (p > 1 ? 'page/' + p + '/' : '') + 'index.html', categoryPage(c, list, p, pages));
-    pageUrls.push(catUrl(c, p)); nCatPages++;
+    if (list.some(x => statusOf(x) === 'ok')) pageUrls.push(catUrl(c, p)); nCatPages++;
   }
 }
 write(LP + '/index.html', homePage());
@@ -467,7 +521,7 @@ function badgeList(v) {
 let nVendorPages = 0;
 function vendorPage(v) {
   const t = v.trust || {}, ver = t.verified || {}, url = vendorUrl(v.vendorCode), name = v.vendorName;
-  const mine = items.filter(it => it.vendorCode === v.vendorCode);
+  const mine = listed.filter(it => it.vendorCode === v.vendorCode);
   const badges = badgeList(v);
   const facts = [];
   if (t.foundedYear) facts.push(['In business since', String(t.foundedYear)]);
@@ -552,9 +606,9 @@ var tok=f.querySelector('[name="cf-turnstile-response"]');m.textContent='Sending
 const today = new Date().toISOString().slice(0, 10);
 const sm = (ns, rows) => '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"' + (ns ? ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"' : '') + '>\n' + rows.join('\n') + '\n</urlset>\n';
 const chunks = [];
-for (let i = 0; i < items.length; i += cfg.sitemapChunk) chunks.push(items.slice(i, i + cfg.sitemapChunk));
+for (let i = 0; i < listed.length; i += cfg.sitemapChunk) chunks.push(listed.slice(i, i + cfg.sitemapChunk));
 chunks.forEach((chunk, i) => write('sitemap-products-' + (i + 1) + '.xml', sm(true, chunk.map(it =>
-  `<url><loc>${xesc(urlOf(it))}</loc><lastmod>${lastmodOf(it)}</lastmod><image:image><image:loc>${xesc(it.img)}</image:loc><image:title>${xesc(cleanTitle(it.title))}</image:title></image:image></url>`))));
+  `<url><loc>${xesc(urlOf(it))}</loc>${lastmodOf(it) ? '<lastmod>' + lastmodOf(it) + '</lastmod>' : ''}<image:image><image:loc>${xesc(it.img)}</image:loc><image:title>${xesc(cleanTitle(it.title))}</image:title></image:image></url>`))));
 write('sitemap-pages.xml', sm(false, pageUrls.map(u => `<url><loc>${xesc(u)}</loc><lastmod>${today}</lastmod></url>`)));
 write('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
   ['sitemap-pages.xml'].concat(chunks.map((_, i) => 'sitemap-products-' + (i + 1) + '.xml')).map(f => `<sitemap><loc>${xesc(cfg.siteUrl + '/' + f)}</loc><lastmod>${today}</lastmod></sitemap>`).join('\n') + '\n</sitemapindex>\n');
@@ -564,6 +618,7 @@ try { write('CNAME', new URL(cfg.siteUrl).hostname + '\n'); } catch (e) { /* not
 // Google Merchant Center feed (only products with a real price: Google refuses products without one)
 const feedItems = [], skipped = { noPrice: 0, badImage: 0 };
 for (const it of items) {
+  if (statusOf(it) === 'duplicate') continue;   // the same product is already in the feed once
   if (!(Number(it.price) > 0)) { skipped.noPrice++; continue; }
   if (typeOfItem(it) && typeOfItem(it).shopping === false) continue;   // for example services: not sold through Shopping / Meta catalogues
   feedItems.push(it);
@@ -617,8 +672,8 @@ write('lqip.json', JSON.stringify(lqAll));   // tiny colour mosaics: the store d
 try { fs.copyFileSync(path.join(repoDir, 'seo', 'embed.js'), path.join(outDir, 'embed.js')); } catch (e) { /* optional file */ }
 // data for embed.js (the "put the shop on any website" script): newest designs per seller, plus the whole marketplace
 const embedItems = list => list.slice(0, 24).map(it => ({ t: cleanTitle(it.title), u: urlOf(it), i: thumb(it.img), p: Number(it.price) > 0 ? Number(it.price) : 0 }));
-write('embed/all.json', JSON.stringify({ name: cfg.brandName, url: cfg.storeUrl + '/', wa: cfg.whatsappNumber, badges: [], items: embedItems(items) }));
-for (const v of DIRECTORY) if (/^[A-Za-z0-9-]{1,20}$/.test(v.vendorCode)) write('embed/' + v.vendorCode + '.json', JSON.stringify({ name: v.vendorName, url: vendorUrl(v.vendorCode), wa: v.whatsapp ? '91' + String(v.whatsapp).replace(/\D/g, '').slice(-10) : '', badges: badgeList(v), items: embedItems(items.filter(it => it.vendorCode === v.vendorCode)) }));
+write('embed/all.json', JSON.stringify({ name: cfg.brandName, url: cfg.storeUrl + '/', wa: cfg.whatsappNumber, badges: [], items: embedItems(listed) }));
+for (const v of DIRECTORY) if (/^[A-Za-z0-9-]{1,20}$/.test(v.vendorCode)) write('embed/' + v.vendorCode + '.json', JSON.stringify({ name: v.vendorName, url: vendorUrl(v.vendorCode), wa: v.whatsapp ? '91' + String(v.whatsapp).replace(/\D/g, '').slice(-10) : '', badges: badgeList(v), items: embedItems(listed.filter(it => it.vendorCode === v.vendorCode)) }));
 
 // report
 const cleaned = items.filter(it => cleanTitle(it.title) !== String(it.title).trim()).length;
@@ -653,6 +708,11 @@ const lines = [
   'Product pages built:                 ' + nProductPages,
   'Category pages built:                ' + nCatPages,
   'Pages listed in the sitemaps:        ' + (nProductPages + pageUrls.length),
+  'Quality gate:                        ' + (gateOn ? 'ON' : 'OFF (seoGate is false)'),
+  '  product pages offered to Google:   ' + listed.length + '   (in the sitemaps)',
+  '  duplicate pages (point to the kept one): ' + [...GATE.values()].filter(g => g.status === 'duplicate').length + ' in ' + DUP_GROUPS.length + ' groups   <- see seo-duplicates.txt; delete the extra rows in the Sheet',
+  '  no price (noindex until priced):   ' + [...GATE.values()].filter(g => g.status === 'no-price').length,
+  '  no real description (noindex):     ' + [...GATE.values()].filter(g => g.status === 'thin').length + '   <- write a description of ' + MINDESC + '+ characters, or a Shopper\'s Tip',
   'In the Google Shopping feed:         ' + feedItems.length,
   'NOT in the Shopping feed (no price): ' + skipped.noPrice + '   <- add a price in your sheet and they join the feed automatically',
   'Titles tidied (hashtags/dates out):  ' + cleaned,
@@ -663,5 +723,6 @@ const lines = [
   'Shopping availability used for "Ask & Order" products: ' + cfg.askAndOrderAvailability,
   ''
 ].concat(report.length ? ['Warnings:'].concat(report.map(r => ' - ' + r)) : ['No warnings.']);
+write('seo-duplicates.txt', 'Duplicate products found by the quality gate (' + DUP_GROUPS.length + ' groups). The first line of each group is the one kept; the others point to it.\nTo clean up: in your master Sheet keep the first Product ID of each group and delete or hide the rest.\n\n' + DUP_GROUPS.map(g => g.map((x, i) => (i ? '   duplicate of kept: ' : 'KEEP  ') + x.id + '  |  ' + cleanTitle(x.title) + '  |  Rs ' + (Number(x.price) || 0)).join('\n')).join('\n\n') + '\n');
 write('seo-report.txt', lines.join('\n') + '\n');
 console.log(lines.join('\n'));

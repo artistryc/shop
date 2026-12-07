@@ -20,5 +20,7 @@
   },
   "gtmContainerId": "",
   "listingPath": "products",
-  "itemWord": "products"
+  "itemWord": "products",
+  "seoGate": true,
+  "minDescriptionChars": 60
 }
