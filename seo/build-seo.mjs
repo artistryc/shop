@@ -152,7 +152,7 @@ const FILLER = new Set();   // descriptions repeated across the catalogue carry 
 function buildDescription(it, forFeed) {
   const real = plain(it.desc);
   if (real.length >= 60 && !FILLER.has(real)) return real.slice(0, 4900);
-  const t = cleanTitle(it.title), tags = tagList(it).slice(0, 6);
+  const t = seoTitle(it), tags = tagList(it).slice(0, 6);
   let d = t + '. ' + (it.category ? it.category + ' from ' : 'From ') + cfg.brandName + '.';
   if (tags.length) d += ' Style: ' + tags.join(', ') + '.';
   if (real && real.length < 60 && !FILLER.has(real)) d += ' ' + real.replace(/[.\s]*$/, '') + '.';
@@ -259,7 +259,7 @@ try { DIRECTORY = JSON.parse(fs.readFileSync(path.join(repoDir, cfg.directoryFil
 // ---------- quality gate: which pages are offered to Google ----------
 // Google skips pages that are the same as another page, have no price, or have almost no text of their own. Offering thousands of those makes Google
 // slow down on the whole site. So:
-//   - duplicate products (same photo, or same title + category + price) -> ONE is offered; the others stay reachable but point to it (rel=canonical) and are not in the sitemap
+//   - duplicate products (the same photo) -> ONE is offered; the others stay reachable but point to it (rel=canonical) and are not in the sitemap
 //   - products with no price, or with no real description -> the page still works for shoppers but says noindex and is not in the sitemap, until the seller fills it in
 // Nothing is deleted. Set "seoGate": false in seo/site.config.json to switch the gate off.
 const GATE = new Map();   // item -> { status: 'duplicate' | 'no-price' | 'thin', keeper }
@@ -272,7 +272,7 @@ const DUP_GROUPS = [], BIG_GROUPS = [];
 if (gateOn) {
   const parent = items.map((_, i) => i), find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }, first = new Map();
   items.forEach((it, i) => {
-    const keys = ['i:' + normImg(it.img)], nt = normTitle(it.title); if (nt) keys.push('t:' + nt + '|' + (it.category || '') + '|' + (Number(it.price) || 0));
+    const keys = ['i:' + normImg(it.img)];   // a duplicate is the SAME PHOTO. The same title with a different photo is a different design (many sellers list one design per photo), so it is kept
     keys.forEach(k => { if (first.has(k)) parent[find(i)] = find(first.get(k)); else first.set(k, i); });
   });
   const groups = new Map(); items.forEach((it, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(it); });
@@ -287,7 +287,16 @@ if (gateOn) {
 const statusOf = it => (GATE.get(it) || {}).status || 'ok';
 let listed = items.filter(it => statusOf(it) === 'ok');
 if (gateOn && !listed.length) { warn('The quality gate would leave no page for Google (no product has a price and a real description), so it is off for this build. Fill in prices and descriptions.'); listed = items.filter(it => statusOf(it) !== 'duplicate'); }
-if (gateOn) { if (BIG_GROUPS.length) warn(BIG_GROUPS.length + ' group(s) of more than 10 products share a photo or title+price (for example a placeholder photo). They are NOT treated as duplicates; check the first: ' + BIG_GROUPS[0].slice(0, 3).map(x => x.id).join(', ')); }
+if (gateOn) { if (BIG_GROUPS.length) warn(BIG_GROUPS.length + ' group(s) of more than 10 products share one photo (for example a placeholder photo). They are NOT treated as duplicates; check the first: ' + BIG_GROUPS[0].slice(0, 3).map(x => x.id).join(', ')); }
+// Designs that share one title (a seller lists one product with 60 photos, one row per photo) would be 60 near-identical pages. In the pages Google sees, each gets
+// a design number ("... · Design 7"), numbered by the order the seller added them. The shop app and the Sheet keep the seller's own title.
+const SEO_TITLE = new Map();
+{
+  const byTitle = new Map();
+  for (const it of items) { if (statusOf(it) === 'duplicate') continue; const k = (it.vendorCode || '') + '|' + normTitle(it.title); if (!byTitle.has(k)) byTitle.set(k, []); byTitle.get(k).push(it); }
+  for (const g of byTitle.values()) { if (g.length < 2) continue; g.sort((a, b) => (Number(a._row) || 0) - (Number(b._row) || 0) || String(a.id).localeCompare(String(b.id))); g.forEach((it, i) => SEO_TITLE.set(it, cleanTitle(it.title) + ' · Design ' + (i + 1))); }
+}
+const seoTitle = it => SEO_TITLE.get(it) || cleanTitle(it.title);
 // what a page tells Google: its own address, or the address of the product it duplicates, or noindex while it is thin
 function indexMode(it) {
   const g = GATE.get(it);
@@ -371,7 +380,7 @@ function pageBottom() {
 }
 const lqStyle = it => { const e = ENR[it.id], u = e && lqSvgUri(e.lq); return u ? ` style="background:url('${u}') center/cover"` : ''; };
 function cardHtml(it, eager) {
-  return `<a class="card" href="${esc(urlOf(it))}"><div class="im"${lqStyle(it)}><img src="${esc(thumb(it.img))}" alt="${esc(cleanTitle(it.title))}" width="474" height="632" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"${fallbackAttr(thumb(it.img), it.img)}></div><div class="nm">${esc(cleanTitle(it.title))}</div>${it.price > 0 ? `<div class="pr">&#8377;${money(it.price)}</div>` : ''}</a>`;
+  return `<a class="card" href="${esc(urlOf(it))}"><div class="im"${lqStyle(it)}><img src="${esc(thumb(it.img))}" alt="${esc(seoTitle(it))}" width="474" height="632" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"${fallbackAttr(thumb(it.img), it.img)}></div><div class="nm">${esc(cleanTitle(it.title))}</div>${it.price > 0 ? `<div class="pr">&#8377;${money(it.price)}</div>` : ''}</a>`;
 }
 
 // ---------- product pages ----------
@@ -396,7 +405,7 @@ function richText(s) {
   return String(s || '').replace(/\r/g, '').split(/\n{2,}/).map(b => b.trim()).filter(Boolean).map(b => '<p>' + b.split('\n').map(l => linkify(l.trim())).join('<br>') + '</p>').join('');
 }
 function productPage(it) {
-  const title = cleanTitle(it.title), url = urlOf(it), cat = it.category || 'Other';
+  const title = seoTitle(it), url = urlOf(it), cat = it.category || 'Other';
   const priced = Number(it.price) > 0, avail = availabilityOf(it);
   const desc = buildDescription(it, false);
   const metaDesc = (title + ' | ' + cat + ' at ' + cfg.brandName + '. ' + (priced ? 'Price \u20B9' + money(it.price) + '.' : 'Ask for the price on WhatsApp.')).slice(0, 158);
@@ -608,7 +617,7 @@ const sm = (ns, rows) => '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns=
 const chunks = [];
 for (let i = 0; i < listed.length; i += cfg.sitemapChunk) chunks.push(listed.slice(i, i + cfg.sitemapChunk));
 chunks.forEach((chunk, i) => write('sitemap-products-' + (i + 1) + '.xml', sm(true, chunk.map(it =>
-  `<url><loc>${xesc(urlOf(it))}</loc>${lastmodOf(it) ? '<lastmod>' + lastmodOf(it) + '</lastmod>' : ''}<image:image><image:loc>${xesc(it.img)}</image:loc><image:title>${xesc(cleanTitle(it.title))}</image:title></image:image></url>`))));
+  `<url><loc>${xesc(urlOf(it))}</loc>${lastmodOf(it) ? '<lastmod>' + lastmodOf(it) + '</lastmod>' : ''}<image:image><image:loc>${xesc(it.img)}</image:loc><image:title>${xesc(seoTitle(it))}</image:title></image:image></url>`))));
 write('sitemap-pages.xml', sm(false, pageUrls.map(u => `<url><loc>${xesc(u)}</loc><lastmod>${today}</lastmod></url>`)));
 write('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
   ['sitemap-pages.xml'].concat(chunks.map((_, i) => 'sitemap-products-' + (i + 1) + '.xml')).map(f => `<sitemap><loc>${xesc(cfg.siteUrl + '/' + f)}</loc><lastmod>${today}</lastmod></sitemap>`).join('\n') + '\n</sitemapindex>\n');
@@ -624,7 +633,7 @@ for (const it of items) {
   feedItems.push(it);
 }
 const feedRow = it => {
-  const t = cleanTitle(it.title), imgs = (Array.isArray(it.additionalImages) ? it.additionalImages : []).filter(isHttps).slice(0, 10);
+  const t = seoTitle(it), imgs = (Array.isArray(it.additionalImages) ? it.additionalImages : []).filter(isHttps).slice(0, 10);
   const cols = colorsOf(it), sizes = sizesOf(it);
   return '<item>' +
     `<g:id>${xesc(String(it.id).slice(0, 50))}</g:id><g:title>${xesc(t)}</g:title><g:description>${xesc(buildDescription(it, true))}</g:description>` +
@@ -645,7 +654,7 @@ write('merchant-feed.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<rss version
 const csvCell = v => { v = String(v == null ? '' : v).replace(/\r?\n/g, ' '); return /[",]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
 const tsvCell = v => String(v == null ? '' : v).replace(/[\t\r\n]+/g, ' ').trim();
 const META_AVAIL = { in_stock: 'in stock', out_of_stock: 'out of stock', backorder: 'available for order' };
-const rowsFor = it => { const cols = colorsOf(it), sizes = sizesOf(it); return { id: String(it.id).slice(0, 100), title: cleanTitle(it.title).slice(0, 150), description: buildDescription(it, true), link: urlOf(it), image_link: it.img, price: Number(it.price).toFixed(2) + ' ' + cfg.currency, brand: it.vendor || cfg.brandName,
+const rowsFor = it => { const cols = colorsOf(it), sizes = sizesOf(it); return { id: String(it.id).slice(0, 100), title: seoTitle(it).slice(0, 150), description: buildDescription(it, true), link: urlOf(it), image_link: it.img, price: Number(it.price).toFixed(2) + ' ' + cfg.currency, brand: it.vendor || cfg.brandName,
   condition: 'new', category: googleCategory(it), product_type: it.category || 'Other', color: cols.slice(0, 3).join('/'), size: sizes[0] || '', gender: genderOf(it), age_group: ageOf(it), avail: availabilityOf(it) }; };
 const metaHead = ['id', 'title', 'description', 'availability', 'condition', 'price', 'link', 'image_link', 'brand', 'google_product_category', 'product_type', 'color', 'gender', 'age_group', 'size'];
 write('feeds/meta-catalog.csv', '\uFEFF' + metaHead.join(',') + '\n' + feedItems.map(it => { const r = rowsFor(it); return [r.id, r.title, r.description, META_AVAIL[r.avail] || 'in stock', r.condition, r.price, r.link, r.image_link, r.brand, r.category, r.product_type, r.color, r.gender, r.age_group, r.size].map(csvCell).join(','); }).join('\n') + '\n');
@@ -671,7 +680,7 @@ const lqAll = {}; for (const it of items) if (ENR[it.id] && ENR[it.id].lq) lqAll
 write('lqip.json', JSON.stringify(lqAll));   // tiny colour mosaics: the store draws an SVG placeholder from these while the real photo loads
 try { fs.copyFileSync(path.join(repoDir, 'seo', 'embed.js'), path.join(outDir, 'embed.js')); } catch (e) { /* optional file */ }
 // data for embed.js (the "put the shop on any website" script): newest designs per seller, plus the whole marketplace
-const embedItems = list => list.slice(0, 24).map(it => ({ t: cleanTitle(it.title), u: urlOf(it), i: thumb(it.img), p: Number(it.price) > 0 ? Number(it.price) : 0 }));
+const embedItems = list => list.slice(0, 24).map(it => ({ t: seoTitle(it), u: urlOf(it), i: thumb(it.img), p: Number(it.price) > 0 ? Number(it.price) : 0 }));
 write('embed/all.json', JSON.stringify({ name: cfg.brandName, url: cfg.storeUrl + '/', wa: cfg.whatsappNumber, badges: [], items: embedItems(listed) }));
 for (const v of DIRECTORY) if (/^[A-Za-z0-9-]{1,20}$/.test(v.vendorCode)) write('embed/' + v.vendorCode + '.json', JSON.stringify({ name: v.vendorName, url: vendorUrl(v.vendorCode), wa: v.whatsapp ? '91' + String(v.whatsapp).replace(/\D/g, '').slice(-10) : '', badges: badgeList(v), items: embedItems(listed.filter(it => it.vendorCode === v.vendorCode)) }));
 
