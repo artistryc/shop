@@ -396,6 +396,24 @@ gtag('config', 'G-4QRB1X9WMF');
     .pin-nav-btn:disabled { opacity:.3; cursor:default; }
     .pin-pos { font-size:11px; font-weight:700; color:#6b6b6b; min-width:52px; text-align:center; font-variant-numeric:tabular-nums; }
     @media (max-width:480px){ .pin-pos { display:none; } .modal-header { gap:8px; padding-left:14px; padding-right:14px; } }
+    /* Modal header: the shop's own logo and name (never the seller's), shown whole and scaled to fit */
+    .mbrand { display:flex; align-items:center; gap:10px; min-width:0; flex:1 1 auto; }
+    .mbrand img { display:block; height:34px; width:auto; max-width:min(190px,44vw); object-fit:contain; flex:0 0 auto; }
+    .mbrand img[hidden] { display:none; }
+    .mbrand span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:800; font-size:14px; letter-spacing:.01em; color:#111; }
+    .mbrand.wordmark span { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+    @media (max-width:480px){ .mbrand img { height:28px; max-width:46vw; } .mbrand span { font-size:13px; } }
+    .selhint { margin:8px 0 0; font-size:12.5px; font-weight:700; color:#b91c1c; }
+    .need-pick .chip { border-color:#b91c1c; animation:pickpulse .9s ease 2; }
+    @keyframes pickpulse { 0%,100% { box-shadow:0 0 0 0 rgba(185,28,28,0); } 50% { box-shadow:0 0 0 4px rgba(185,28,28,.25); } }
+    .msoldby { margin:0 0 10px; font-size:12.5px; color:#6b7280; } .msoldby b { color:#111; font-weight:700; }
+    /* Request a video call: one compact secondary option under the main buttons, only when the seller allows it */
+    .modal-footer-extra { display:none; justify-content:center; margin-top:8px; }
+    .modal-footer .vc-btn { display:inline-flex; align-items:center; gap:8px; flex:0 0 auto; width:auto; height:40px; min-height:40px; padding:0 18px; border:1.5px solid #111; background:#fff; color:#111; font-size:13px; font-weight:800; line-height:1; letter-spacing:0; border-radius:999px; cursor:pointer; transition:background .15s, transform .1s; }
+    .modal-footer .vc-btn svg { width:18px; height:18px; flex:0 0 auto; }
+    .modal-footer .vc-btn:hover { background:#f3f4f6; } .modal-footer .vc-btn:active { transform:scale(.97); }
+    .modal-footer .vc-btn:focus-visible { outline:2px solid #111; outline-offset:2px; }
+    @media (min-width:768px){ .modal-footer-extra { justify-content:flex-end; } .has-vc .modal-info-container { padding-bottom:172px; } }
 
     /* ===== Dashboard pin price: light-shine black glass pill ===== */
     @keyframes priceShine { 0%,58% { transform:translateX(-140%) skewX(-20deg); } 100% { transform:translateX(320%) skewX(-20deg); } }
@@ -459,9 +477,9 @@ gtag('config', 'G-4QRB1X9WMF');
             <!-- Fixed header: vendor name, share, close. Always visible — never
                  scrolls out of view, regardless of screen size. -->
             <div class="modal-header">
-                <div class="flex items-center gap-2">
-                    <div id="mVendorLogo" class="w-6 h-6 bg-black rounded-full overflow-hidden flex-shrink-0"></div>
-                    <span id="mVendor" class="font-bold text-gray-400 text-sm uppercase tracking-tighter">ArtistryC Selection</span>
+                <div class="mbrand" id="mBrand">
+                    <img id="mBrandLogo" alt="" hidden decoding="async" referrerpolicy="no-referrer">
+                    <span id="mVendor">ArtistryC</span>
                 </div>
                 <div class="pin-nav" role="group" aria-label="Browse pins">
                     <button id="pinPrevBtn" class="pin-nav-btn" onclick="stepPin_(-1)" aria-label="Previous pin" title="Previous pin">
@@ -493,6 +511,7 @@ gtag('config', 'G-4QRB1X9WMF');
                 </div>
                 <div class="modal-info-container p-6 md:p-8">
                     <h2 id="mTitle" class="text-xl md:text-2xl font-bold mb-2 leading-tight"></h2>
+                    <p id="mSoldBy" class="msoldby" hidden>Sold by <b></b></p>
                     <p id="mPrice" class="text-2xl md:text-3xl font-black text-black mb-2"></p>
                     <p id="mStock" class="text-xs font-bold mb-4"></p>
                     <div id="mDescBox" class="bg-gray-50 p-4 rounded-2xl mb-6 relative border border-gray-200">
@@ -534,8 +553,9 @@ gtag('config', 'G-4QRB1X9WMF');
                 <button id="cartBtn" onclick="addCurrentToCart()" class="flex-1 bg-black text-white text-center py-2.5 md:py-4 text-sm md:text-lg font-bold hover:opacity-90 active:scale-95 transition-all">Add to Cart</button>
                 <div id="cartStepper" class="cart-stepper" style="display:none" role="group" aria-label="Quantity in cart"><button type="button" onclick="stepCurrentCart_(-1)" aria-label="Remove one">&minus;</button><span id="cartStepperLabel" class="cart-stepper-label" onclick="viewCartFromModal_()" title="View cart" aria-live="polite">1</span><button type="button" onclick="stepCurrentCart_(1)" aria-label="Add one more">+</button></div>
                 <button id="waBtn" onclick="orderNowViaWhatsApp()" class="flex-1 bg-[#25D366] text-white text-center py-2.5 md:py-4 text-sm md:text-lg font-bold shadow-md shadow-green-100 hover:brightness-105 active:scale-95 transition-all">Order on WhatsApp</button>
-                <button id="askBtn" onclick="requestAvailability()" style="display:none" class="flex-1 bg-black text-white text-center py-2.5 md:py-4 text-sm md:text-lg font-bold active:scale-95 transition-all">Notify Me</button>
+                <button id="askBtn" onclick="requestAvailability()" style="display:none" class="flex-1 bg-black text-white text-center py-2.5 md:py-4 text-sm md:text-lg font-bold active:scale-95 transition-all">Ask &amp; Order</button>
               </div>
+              <div id="videoRow" class="modal-footer-extra"><button id="videoCallBtn" type="button" class="vc-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg><span>Request a video call</span></button></div>
             </div>
         </div>
     </div>
@@ -1001,12 +1021,38 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
         /* ===== Store look: logo, name and colours chosen in the dashboard (Branding) =====
            The look is published as a tiny file next to the products. It is remembered on the device, so the next visit has no flash of the old colours.
            Anything wrong with the file is ignored and the built-in look stays. */
+        /* Google Tag Manager id from the dashboard (Branding). Loaded once, only when it looks like GTM-XXXX. */
+        function gtmLoad_(id) {
+            id = String(id || '').trim().toUpperCase();
+            if (!/^GTM-[A-Z0-9]{4,12}$/.test(id) || (window.__acGtm = window.__acGtm || {})[id]) return;
+            window.__acGtm[id] = 1; window.dataLayer = window.dataLayer || [];
+            window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
+            const s = document.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/gtm.js?id=' + id; document.head.appendChild(s);
+        }
+function modalDot_(vendor) {
+    try {
+        var d = document.getElementById('mDot'), b = window.__brand || {};
+        if (!d) return;
+        var v = String(vendor || '').trim().toLowerCase();
+        var mine = !v || v === 'artistryc' || v === 'artistryc selection' || (b.name && v === String(b.name).toLowerCase());
+        var reset = function () { d.textContent = ''; d.style.removeProperty('background-color'); d.style.width = ''; d.style.height = ''; d.style.border = ''; };
+        reset();
+        if (mine && b.logo) {
+            d.style.setProperty('background-color', '#fff', 'important'); d.style.width = '28px'; d.style.height = '28px'; d.style.overflow = 'hidden'; d.style.border = '1px solid #e5e5e5';
+            var im = new Image(); im.alt = ''; im.referrerPolicy = 'no-referrer'; im.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block';
+            im.onerror = reset; im.src = b.logo; d.appendChild(im);
+        }
+    } catch (e) { /* the plain dot stays */ }
+}
         function brandApply_(d, KEY) {
             if (!d || typeof d !== 'object') return false;
+            try { gtmLoad_((d.brand || {}).gtm); } catch (e) { /* optional */ }
             const b = d.brand || {}, HEX = /^#[0-9a-fA-F]{6}$/;
             const p = HEX.test(b.primary || '') ? b.primary : '', a = HEX.test(b.accent || '') ? b.accent : '';
             const logo = /^https:\/\//.test(d.logoUrl || '') ? d.logoUrl : '', name = String(d.name || '').trim().slice(0, 60); if (logo) window.__brandLogo = logo;
             if (!p && !a && !logo && !name) return false;
+            window.__brand = { logo: logo, name: name, videoCall: b.videoCall || '' };
+            try { if (typeof currentItem !== 'undefined' && currentItem) setModalBrand_(currentItem); } catch (e) { /* the header is repainted on the next open */ }
             const node = document.getElementById('brandName');
             if (node) {
                 const fallback = node.getAttribute('data-name') || node.textContent;
@@ -1342,14 +1388,59 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
             const vc = '';
             return fetch(U, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ route: 'nearbyLead', payload: { name: name, whatsapp: wa, pincode: pin, consent: true, captchaToken: token || '' } }) }).then(r => r.json()).then(j => (j && j.ok === false) ? { error: (j.error && j.error.message) || 'Could not save. Please try again.' } : { ok: true }).catch(() => ({ ok: true }));
         }
-        // Video call to see a product, only when the seller switched it on (Store > Branding). A seller's own https link, otherwise a WhatsApp chat to ask for a video call.
+        function videoOn_(it) { return !!it && (it.videoCall === 'on' || (!it.vendorCode && !!(window.__brand && window.__brand.videoCall === 'on'))); }
+        // Video call to see a product: the shopper sends a request (name, mobile, preferred time) for THIS product; the seller confirms a time from the dashboard.
         function videoCallFor_(item) {
-            if (!item) return; const v = (nearStores_ || []).find(x => x.vendorCode === item.vendorCode) || {};
-            let url = /^https:\/\//.test(String(v.videoLink || '')) ? v.videoLink : '';
-            if (!url) { const wa = String(v.whatsapp || '').replace(/\D/g, '').slice(-10); if (wa.length === 10) url = 'https://wa.me/91' + wa + '?text=' + encodeURIComponent('Hi, I would like a video call to see this product: ' + item.title + (item._url ? ' ' + item._url : '')); }
-            if (!url) { alert('Video call is not available right now. Please message the seller on WhatsApp.'); return; }
-            window.open(url, '_blank', 'noopener');
+            if (!item) return;
+            const U = window.ARTISTRYC_PLATFORM_URL || '';
+            if (!/^https:/.test(U)) { alert('Video calls are not available right now. Please message the seller on WhatsApp.'); return; }
+            const old = document.getElementById('vcModal'); if (old) old.remove();
+            let saved = {}; try { saved = JSON.parse(localStorage.getItem('vc_contact') || '{}') || {}; } catch (e) { saved = {}; }
+            const wrap = document.createElement('div'); wrap.id = 'vcModal'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Request a video call');
+            wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:14px;font-family:inherit';
+            const box = document.createElement('form'); box.style.cssText = 'background:#fff;color:#111;border-radius:18px;width:100%;max-width:420px;max-height:92vh;overflow:auto;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.35)';
+            const css = 'width:100%;border:1px solid #d4d4d4;border-radius:12px;padding:11px 12px;font-size:16px;margin:4px 0 10px;background:#fff;color:#111;box-sizing:border-box';
+            box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><b style="font-size:18px">Request a video call</b><button type="button" data-x aria-label="Close" style="border:0;background:none;font-size:26px;line-height:1;cursor:pointer;color:#111">&times;</button></div>' +
+                '<p data-t style="margin:6px 0 12px;font-size:14px;color:#555"></p>' +
+                '<label style="font-size:13px;font-weight:700">Your name<input data-n maxlength="80" autocomplete="name" style="' + css + '"></label>' +
+                '<label style="font-size:13px;font-weight:700">Mobile number<input data-p type="tel" inputmode="numeric" maxlength="14" autocomplete="tel" placeholder="98200 12345" style="' + css + '"></label>' +
+                '<label style="font-size:13px;font-weight:700">Day and time that suit you<input data-w maxlength="80" placeholder="e.g. Saturday 6 to 8 pm" style="' + css + '"></label>' +
+                '<label style="font-size:13px;font-weight:700">Anything to add? (optional)<input data-o maxlength="300" style="' + css + '"></label>' +
+                '<div data-hq></div>' +
+                '<div data-e role="alert" style="color:#b91c1c;font-size:14px;min-height:0;margin-bottom:8px"></div>' +
+                '<button type="submit" data-s style="width:100%;border:0;background:#111;color:#fff;border-radius:999px;padding:13px;font-weight:800;font-size:16px;cursor:pointer">Send request</button>' +
+                '<p style="margin:10px 0 0;font-size:12px;color:#777">The seller will message you on WhatsApp to confirm a time. Your details are shared only with this seller.</p>';
+            box.querySelector('[data-t]').textContent = 'To see: ' + (item.title || 'this product');
+            const hq = window.ArtistryCHumanQr ? window.ArtistryCHumanQr.create(U) : null; if (hq) box.querySelector('[data-hq]').appendChild(hq.node);
+            box.querySelector('[data-n]').value = saved.name || ''; box.querySelector('[data-p]').value = saved.phone || '';
+            const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey); }, onKey = ev => { if (ev.key === 'Escape') close(); };
+            document.addEventListener('keydown', onKey); wrap.onclick = ev => { if (ev.target === wrap) close(); }; box.querySelector('[data-x]').onclick = close;
+            box.onsubmit = async ev => {
+                ev.preventDefault();
+                const g = k => box.querySelector('[data-' + k + ']'), err = g('e'), btn = g('s'); err.textContent = '';
+                const name = g('n').value.trim(), phone = g('p').value.trim(), when = g('w').value.trim(), note = g('o').value.trim();
+                if (!name) { err.textContent = 'Please enter your name.'; return; }
+                if (phone.replace(/\D/g, '').length < 10) { err.textContent = 'Enter your 10-digit mobile number.'; return; }
+                if (!when) { err.textContent = 'Tell us a day and time that suits you.'; return; }
+                btn.disabled = true; btn.textContent = 'Sending…';
+                try {
+                    const ctl = ('AbortController' in window) ? new AbortController() : null, tm = ctl ? setTimeout(() => ctl.abort(), 45000) : null;
+                    const r = await fetch(U, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ route: 'videoRequest', payload: { via: 'master', vendorCode: item.vendorCode || '', productId: String(item.id || ''), productTitle: item.title || '', productUrl: item._url || '', name: name, phone: phone, preferredTime: when, note: note, captchaToken: (hq && hq.token()) || '' } }), signal: ctl ? ctl.signal : undefined });
+                    if (tm) clearTimeout(tm);
+                    const j = await r.json();
+                    if (!j || !j.ok) throw new Error((j && j.error && j.error.message) || 'Could not send the request.');
+                    try { localStorage.setItem('vc_contact', JSON.stringify({ name: name, phone: phone })); } catch (e) { /* private mode */ }
+                    box.innerHTML = '<div style="text-align:center;padding:18px 6px"><div style="font-size:40px">&#10003;</div><b style="font-size:18px">Request sent</b><p style="color:#555;font-size:14px;margin:10px 0 16px">The seller will message you on WhatsApp to confirm a time for your video call.</p><button type="button" data-d style="border:0;background:#111;color:#fff;border-radius:999px;padding:12px 28px;font-weight:800;font-size:15px;cursor:pointer">Done</button></div>';
+                    box.querySelector('[data-d]').onclick = close;
+                } catch (e2) {
+                    if (hq) hq.reset();
+                    err.textContent = (e2 && e2.name === 'AbortError') ? 'That took too long. Please try again.' : String((e2 && e2.message) || 'Could not send the request. Please try again.');
+                    btn.disabled = false; btn.textContent = 'Send request';
+                }
+            };
+            wrap.appendChild(box); document.body.appendChild(wrap); const f = box.querySelector(saved.name ? '[data-w]' : '[data-n]'); if (f) f.focus();
         }
+
         // Pincode saved in the shopper's profile: finds nearby stores straight away (and again on every visit).
         async function nearFromProfile_(pin) {
             try { nearSet_(pin); const pt = await pincodePoint_(pin); if (pt) await runNear_({ lat: pt.lat, lng: pt.lng, label: pin }, pin); else await runNearPrefix_(pin); } catch (e) { /* stores list not available: nothing to show */ }
@@ -2101,6 +2192,32 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
             paint(pick());
             loadVendorLogos_().then(() => { if (currentItem === item) paint(pick()); });
         }
+        // The modal header always shows the SHOP (name and logo from Shop branding), never the seller. The seller is named in a small "Sold by" line under the title.
+        function isShopName_(v) { const b = window.__brand || {}, x = String(v || '').trim().toLowerCase(); return !x || x === 'artistryc' || x === 'artistryc selection' || (!!b.name && x === String(b.name).trim().toLowerCase()); }
+        function setModalBrand_(item) {
+            const b = window.__brand || {}, name = String(b.name || '').trim() || 'ArtistryC', logo = /^https:\/\//.test(b.logo || window.__brandLogo || '') ? (b.logo || window.__brandLogo) : '';
+            const box = document.getElementById('mBrand'), img = document.getElementById('mBrandLogo'), nm = document.getElementById('mVendor'); if (!box || !img || !nm) return;
+            nm.textContent = name; box.classList.remove('wordmark'); img.alt = '';
+            if (logo) {
+                if (img.getAttribute('data-src') !== logo) {
+                    img.setAttribute('data-src', logo); img.hidden = true;
+                    img.onload = () => { if (img.naturalHeight && img.naturalWidth / img.naturalHeight > 1.7) box.classList.add('wordmark'); img.alt = name; img.hidden = false; };   // a wide wordmark already says the name; a square icon gets the name beside it
+                    img.onerror = () => { img.hidden = true; img.removeAttribute('data-src'); };
+                    img.src = logo;
+                } else if (!img.hidden && img.naturalHeight && img.naturalWidth / img.naturalHeight > 1.7) { box.classList.add('wordmark'); img.alt = name; }
+            } else { img.hidden = true; img.removeAttribute('data-src'); }
+            const sold = document.getElementById('mSoldBy');
+            if (sold) { const v = String((item && item.vendor) || '').trim(); if (v && !isShopName_(v)) { sold.querySelector('b').textContent = v; sold.hidden = false; } else sold.hidden = true; }
+        }
+        // Description shown the way it was written. Line breaks that were stored are kept exactly. Text that arrived as one run-on line with "Fabric :- ..." style labels
+        // (typical of a pasted WhatsApp message) is split so each label starts its own line.
+        function prettyDesc_(t) {
+            let s = String(t || '').replace(/\r\n?/g, '\n').trim();
+            if (s.indexOf('\n') !== -1) return s.replace(/\n{3,}/g, '\n\n');
+            const LABEL = /\s(\*?[A-Z][A-Za-z]*(?: [a-z][A-Za-z]*)?\s*:-)/g;
+            if ((s.match(LABEL) || []).length < 2) return s;
+            return s.replace(LABEL, '\n$1').replace(/^\n/, '').replace(/(\*[^*\n]*:-[^*\n]*\*)[ \t]+(?=\S)/g, '$1\n');
+        }
         function openModal(id) {
             const item = allData.find(i => i.id === id);
             if (!item) return;
@@ -2111,14 +2228,14 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
             currentImageIndex = 0;
 
             setModalMedia_(item);
-            document.getElementById('mVendor').innerText = item.vendor; setModalVendorLogo_(item);
+            setModalBrand_(item);
             document.getElementById('mTitle').innerText = item.title;
 
             const descEl = document.getElementById('mDesc'), btnEl = document.getElementById('readMoreBtn'), descBox = document.getElementById('mDescBox');
             const hasDesc = item.desc && item.desc.trim().length > 0;
             descBox.style.display = hasDesc ? 'block' : 'none'; // was always visible even with nothing inside — an empty gray box
             if (hasDesc) {
-                descEl.innerText = item.desc; descEl.style.whiteSpace = 'pre-line'; descEl.classList.add('line-clamp-3'); btnEl.innerHTML = 'Show more <span>\u25be</span>'; btnEl.style.display = 'none'; requestAnimationFrame(() => { btnEl.style.display = descEl.scrollHeight > descEl.clientHeight + 2 ? 'flex' : 'none'; });
+                descEl.innerText = prettyDesc_(item.desc); descEl.style.whiteSpace = 'pre-line'; descEl.classList.add('line-clamp-3'); btnEl.innerHTML = 'Show more <span>\u25be</span>'; btnEl.style.display = 'none'; requestAnimationFrame(() => { btnEl.style.display = descEl.scrollHeight > descEl.clientHeight + 2 ? 'flex' : 'none'; });
             }
 
             renderInfo_(item);
@@ -2128,7 +2245,9 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
             else { extLink.style.display = 'none'; }
 
             renderVariantSelectors_(item);
-            refreshForSelection_(); // sets price/stock display + button states, incl. first render
+            refreshForSelection_();
+            if (item.sizes.length === 1) selectSize(item.sizes[0]);   // only one choice: no need to ask
+            if (item.colors.length === 1) selectColor(item.colors[0]); // sets price/stock display + button states, incl. first render
             renderRelatedDesigns_(item);
             updatePageMeta_(item);
 
@@ -2266,7 +2385,7 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
         function autoAddFromPage_(item) {
             try {
                 const st = getEffectivePriceStock_(item).stock;
-                if (st === 'Out of Stock' || st === 'Ask & Order') return;
+                if (st === 'Out of Stock') return;
                 if ((item.sizes && item.sizes.length) || (item.colors && item.colors.length)) { const m = document.getElementById('mVariantBox'); if (m && m.scrollIntoView) m.scrollIntoView({ block: 'center' }); return; }   // choose size / colour first
                 addCurrentToCart(); setTimeout(() => { try { openCart(); } catch (e) { /* the cart button still works */ } }, 350);
             } catch (e) { /* the pop-up still opens */ }
@@ -2275,6 +2394,7 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
             const box = document.getElementById('mVariantBox');
             const sizeRow = document.getElementById('mSizeRow'), colorRow = document.getElementById('mColorRow');
             const hasSizes = item.sizes.length > 0, hasColors = item.colors.length > 0;
+            { const hh = document.getElementById('selHint'); if (hh) hh.remove(); sizeRow.classList.remove('need-pick'); colorRow.classList.remove('need-pick'); }
             if (Array.isArray(item.variants)) item.variants.forEach(v => { variantOverrides[item.id + '|' + v.n] = { price: v.p || null, stock: v.s || null }; });   // priced options (pack size etc.) use the same price/stock override as colour/size
             document.getElementById('mSizeLabel').textContent = item.variantLabel || 'Size';
             box.style.display = (hasSizes || hasColors) ? 'block' : 'none';
@@ -2287,6 +2407,17 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
             document.getElementById('mColorChips').innerHTML = item.colors.map(c =>
                 `<button class="chip" onclick="selectColor('${esc_(jsq_(c))}')" data-color="${esc_(c)}">${esc_(c)}</button>`).join('');
         }
+        function missingSelection_() { const it = currentItem; if (!it) return ''; if (it.sizes.length && !selectedSize) return 'size'; if (it.colors.length && !selectedColor) return 'color'; return ''; }
+        function promptSelection_() {
+            const m = missingSelection_(); if (!m || !currentItem) return;
+            const row = document.getElementById(m === 'size' ? 'mSizeRow' : 'mColorRow'); if (!row) return;
+            const label = m === 'size' ? String(currentItem.variantLabel || 'Size') : 'Colour';
+            let hint = document.getElementById('selHint'); if (!hint) { hint = document.createElement('p'); hint.id = 'selHint'; hint.className = 'selhint'; hint.setAttribute('role', 'alert'); }
+            hint.textContent = 'Please choose a ' + label.toLowerCase() + ' to continue.'; row.appendChild(hint);
+            row.classList.remove('need-pick'); void row.offsetWidth; row.classList.add('need-pick');
+            try { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { row.scrollIntoView(); }
+        }
+        document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#cartBtn, #waBtn'); if (b && b.dataset.needSel === '1') { e.preventDefault(); e.stopImmediatePropagation(); promptSelection_(); } }, true);
         function selectSize(sz) {
             selectedSize = sz;
             document.querySelectorAll('#mSizeChips .chip').forEach(el => el.classList.toggle('active', el.dataset.size === sz));
@@ -2326,22 +2457,25 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
             stockEl.className = 'text-xs font-bold mb-4 ' + (stock === 'Out of Stock' ? 'text-gray-400' : stock === 'Pre-Order' ? 'text-gray-700' : stock === 'Ask & Order' ? 'text-black' : 'text-green-700');
 
             const waBtn = document.getElementById('waBtn'), askBtn = document.getElementById('askBtn'), cartBtn = document.getElementById('cartBtn');
-            let vBtn = document.getElementById('videoCallBtn');
-            if (!vBtn) { vBtn = document.createElement('button'); vBtn.id = 'videoCallBtn'; vBtn.type = 'button'; vBtn.textContent = 'Video call to see this product'; vBtn.style.cssText = 'display:none;width:100%;margin-top:8px;border:2px solid #111;background:#fff;color:#111;border-radius:999px;padding:12px;font-weight:800'; cartBtn.parentNode.insertBefore(vBtn, cartBtn.nextSibling); vBtn.onclick = () => videoCallFor_(currentItem); }
-            const vOn = !!(currentItem && currentItem.videoCall === 'on' && stock !== 'Out of Stock'); vBtn.style.display = vOn ? 'block' : 'none'; if (vOn) loadStores_().catch(() => {});
+            const vBtn = document.getElementById('videoCallBtn'), vRow = document.getElementById('videoRow');
+            if (vBtn && !vBtn.__wired) { vBtn.__wired = true; vBtn.onclick = () => videoCallFor_(currentItem); }
+            const vOn = videoOn_(currentItem) && stock !== 'Out of Stock';   // only when the seller allows video calls
+            if (vRow) vRow.style.display = vOn ? 'flex' : 'none';
+            const mc_ = document.querySelector('.modal-content'); if (mc_) mc_.classList.toggle('has-vc', !!vOn);
             if (stock === 'Ask & Order') {
-                waBtn.style.display = 'none'; askBtn.style.display = 'block'; cartBtn.style.display = 'none';
+                waBtn.style.display = 'none'; askBtn.style.display = 'block'; cartBtn.style.display = 'block';   // Ask & Order: Add to Cart and Ask & Order
             } else if (stock === 'Out of Stock') {
                 waBtn.style.display = 'none'; askBtn.style.display = 'none'; cartBtn.style.display = 'none';
             } else {
                 waBtn.style.display = 'block'; askBtn.style.display = 'none'; cartBtn.style.display = 'block';
             }
 
+            // The buttons stay clickable. If a size / option / colour is still to be chosen, a tap scrolls to it and says so (see promptSelection_), instead of a dead, greyed button.
             [waBtn, cartBtn].forEach(btn => {
-                btn.disabled = !complete;
-                btn.style.opacity = complete ? '1' : '0.4';
-                btn.style.pointerEvents = complete ? 'auto' : 'none';
+                btn.disabled = false; btn.style.opacity = '1'; btn.style.pointerEvents = 'auto';
+                btn.dataset.needSel = complete ? '' : '1'; btn.setAttribute('aria-disabled', complete ? 'false' : 'true');
             });
+            if (complete) { const hh = document.getElementById('selHint'); if (hh) hh.remove(); }
             refreshModalCartState_();
         }
 
@@ -2395,7 +2529,24 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
             lastWaSend_ = { key: key || '', at: Date.now(), url: url };
             if (tab && !tab.closed) tab.location.href = url; else window.location.href = url;
         }
+        function platformEnquiry_(key) {
+            // Saves a record of an "Ask & Order" / "Order on WhatsApp" tap with the seller (the WhatsApp message itself is unchanged).
+            try {
+                const U = window.ARTISTRYC_PLATFORM_URL || ''; if (!/^https:/.test(U)) return;
+                const k = String(key || '').split('|')[0], pr = profile || {}; let items = [];
+                if (k === 'ask' || k === 'order') {
+                    const it = currentItem; if (!it) return;
+                    const price = k === 'order' && typeof getEffectivePriceStock_ === 'function' ? (getEffectivePriceStock_(it).price || 0) : (it.price || 0);
+                    items = [{ id: it.id, title: it.title, variant: currentVariantLabel_() || '', price: price, qty: 1, vendorCode: it.vendorCode || '', vendor: it.vendor || '' }];
+                } else if (k === 'cart') {
+                    items = cart.map(c => ({ id: c.id, title: c.title, variant: c.variant || '', price: c.price || 0, qty: c.qty || 1, vendorCode: c.vendorCode || '', vendor: c.vendor || '' }));
+                } else return;
+                if (!items.length || !pr.phone) return;
+                fetch(U, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, keepalive: true, body: JSON.stringify({ route: 'enquiry', payload: { kind: k === 'ask' ? 'ask' : 'whatsapp_order', via: 'master', name: pr.name || '', phone: pr.phone, items: items } }) }).catch(() => { });
+            } catch (e) { /* recording must never get in the way of opening WhatsApp */ }
+        }
         function openWhatsAppNow_(url, key, logP) { recordActivity_(arguments[1], arguments[0]);
+            platformEnquiry_(key);
             // Open WhatsApp in the same tick as the tap — no waiting on the sheet. Logging carries on in the background.
             lastWaSend_ = { key: key || '', at: Date.now(), url: url };
             const w = window.open(url, '_blank');
@@ -2420,7 +2571,7 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
             const bar = document.getElementById('cartStatus'), barTxt = document.getElementById('cartStatusText');
             if (!addBtn || !st || !lbl || !currentItem) return;
             const eff = getEffectivePriceStock_(currentItem);
-            const sellable = eff.stock !== 'Out of Stock' && eff.stock !== 'Ask & Order'; // otherwise the page already hides the cart button
+            const sellable = eff.stock !== 'Out of Stock'; // an Out of Stock product has no cart button
             const q = currentCartQty_();
             const inCart = sellable && q > 0;
             if (inCart) {
@@ -2485,7 +2636,7 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
                 const logP = fetch(ASK_AND_ORDER_WEBAPP_URL, { method: "POST", body: JSON.stringify({ productTitle: item.title + variantNote, customerPhone: profile.phone, customerName: profile.name || '' }) }).catch(() => null); // logged in the background
                 gtag('event', 'generate_lead', { currency: 'INR', value: item.price || 0,
                     items: [{ item_id: item.id, item_name: item.title, item_brand: item.vendor, item_variant: currentVariantLabel_() }] });
-                let msg = `Hi, I'd like to be notified when this is available:\n\n`;
+                let msg = `Hi, I'd like to order this. Please confirm availability and delivery time:\n\n`;
                 msg += `${item.title}${variantNote} (${item.vendor}) — ₹${(item.price || 0).toLocaleString('en-IN')}\n`;
                 msg += `Listing: ${pinLink}\n`;
                 if (item.externalLink) msg += `Original: ${item.externalLink}\n`;
@@ -2710,7 +2861,7 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
             form.onsubmit = async (ev) => {
                 ev.preventDefault(); const go = box.querySelector('#payGo'); go.disabled = true; payNote_('One moment\u2026');
                 const tok = form.querySelector('[name="cf-turnstile-response"]');
-                const body = { route: 'checkout', payload: { vendorCode: cart[0].vendorCode, items: cart.map(c => ({ productId: c.id, qty: c.qty })), returnUrl: location.origin + location.pathname,
+                const body = { route: 'checkout', payload: { via: 'master', vendorCode: cart[0].vendorCode, items: cart.map(c => ({ productId: c.id, qty: c.qty })), returnUrl: location.origin + location.pathname,
                     captchaToken: (hq && hq.token()) || (tok ? tok.value : ''), customer: { name: form.name.value, phone: form.phone.value, email: form.email.value, line1: form.line1.value, city: form.city.value, state: form.state.value, pincode: form.pincode.value } } };
                 try {
                     const r = await fetch(PLATFORM_API_URL, { method: 'POST', body: JSON.stringify(body) }).then(x => x.json());
@@ -2747,11 +2898,11 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
             if (!currentItem) return;
             const variant = currentVariantLabel_();
             const cartKey = currentItem.id + '|' + variant;
-            const { price } = getEffectivePriceStock_(currentItem);
+            const { price, stock: stockNow } = getEffectivePriceStock_(currentItem);
             const link = location.origin + location.pathname + '#pin=' + currentItem.id;
             const existing = cart.find(c => c.cartKey === cartKey);
             if (existing) existing.qty += 1;
-            else cart.push({ cartKey, id: currentItem.id, vendorCode: currentItem.vendorCode || '', payOnline: !!currentItem.payOnline, title: currentItem.title, variant, price, vendor: currentItem.vendor, link, externalLink: currentItem.externalLink || '', qty: 1 });
+            else cart.push({ cartKey, id: currentItem.id, vendorCode: currentItem.vendorCode || '', payOnline: !!currentItem.payOnline && stockNow !== 'Ask & Order', askOrder: stockNow === 'Ask & Order', title: currentItem.title, variant, price, vendor: currentItem.vendor, link, externalLink: currentItem.externalLink || '', qty: 1 });
             saveCart_();
             flashCartAdded_();
             gtag('event', 'add_to_cart', { currency: 'INR', value: price || 0,
@@ -2798,7 +2949,7 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
                 logP.then(data => { if (data && data.ok) { if (data.customerId) { profile = { ...(profile || {}), customerId: data.customerId }; safeLocalStorageSet_('artistryc_profile', JSON.stringify(profile)); } } });
                 let msg = `Hi, I'd like to order:\n\n`;
                 cart.forEach(c => {
-                    msg += `• ${c.title}${c.variant ? ' (' + c.variant + ')' : ''} (${c.vendor}) x${c.qty} — ₹${(c.price * c.qty).toLocaleString('en-IN')}\n  Listing: ${c.link}\n`;
+                    msg += `• ${c.title}${c.variant ? ' (' + c.variant + ')' : ''} (${c.vendor}) x${c.qty} — ₹${(c.price * c.qty).toLocaleString('en-IN')}\n  Listing: ${c.link}\n` + (c.askOrder ? '  Ask & Order: please confirm availability and delivery time\n' : '');
                     if (c.externalLink) msg += `  Original: ${c.externalLink}\n`;
                 });
                 msg += `\nTotal: ₹${total.toLocaleString('en-IN')}`;
@@ -3018,8 +3169,11 @@ if (window.__STORE_BLOCKED) throw new Error('This copy is not on an official add
         if (blockedByModal()) { setTimeout(showBanner, 4000); return; }
         shown = true;
         var b = el('<div id="pwaBanner" class="pwaB" role="dialog" aria-label="Add this store to your Home Screen"><img alt="" width="44" height="44"><div class="t"><b></b><span class="s"></span></div><div class="b"></div></div>');
-        var img = b.querySelector('img'); img.src = PWA_BASE + 'icons/icon-192.png'; img.onerror = function () { img.style.display = 'none'; };
-        b.querySelector('b').textContent = 'Add ' + APP_NAME + ' to your Home Screen';
+        var img = b.querySelector('img'), fb = PWA_BASE + 'icons/icon-192.png', bl = (window.__brand && window.__brand.logo) || '';
+        img.style.objectFit = 'contain'; img.referrerPolicy = 'no-referrer';
+        img.onerror = function () { if (bl && img.getAttribute('src') === bl) { img.src = fb; } else img.style.display = 'none'; };
+        img.src = bl || fb;
+        b.querySelector('b').textContent = 'Add ' + ((window.__brand && window.__brand.name) || APP_NAME) + ' to your Home Screen';
         var s = b.querySelector('.s'), btns = b.querySelector('.b');
         if (ios) {
             s.innerHTML = 'Tap ' + shareIcon + ' then <strong>Add to Home Screen</strong>. Opens fast, like an app.';
