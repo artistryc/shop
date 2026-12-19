@@ -320,6 +320,192 @@ for (const it of items) { const c = it.category || 'Other'; if (!cats.has(c)) ca
 const catSlugs = new Map([...cats.keys()].map(c => [c, slugify(c) || 'other']));
 const catUrl = (c, page) => cfg.siteUrl + '/category/' + catSlugs.get(c) + '/' + (page > 1 ? 'page/' + page + '/' : '');
 
+// The two small browser scripts for the listing pages (search and filters). They live inside this file because seller repositories download only this file.
+const LISTING_JS = String.raw`/* ArtistryC listing: search, category chips, filters and "load more" for /products/ and each /vendor/<name>/ page.
+   Needs only <div id="lv" data-src="/listing/....json"> on the page. Without it (or if the file cannot load) the plain page stays as it is. */
+(function () {
+  var root = document.getElementById('lv'); if (!root) return;
+  var SRC = root.getAttribute('data-src'), FIXED = root.getAttribute('data-vendor') === '1', STEP = 48;
+  var plain = document.getElementById('sp');
+  var D = null, view = [], shown = STEP, F = { q: '', cat: '', ven: '', size: '', color: '', price: '', sort: 'new', stock: false };
+  var BANDS = [['', 'Any price'], ['0-500', 'Under \u20B9500'], ['500-1000', '\u20B9500 \u2013 \u20B91,000'], ['1000-2000', '\u20B91,000 \u2013 \u20B92,000'], ['2000-5000', '\u20B92,000 \u2013 \u20B95,000'], ['5000-', 'Above \u20B95,000']];
+  var ui = {}, gridDone = 0, obs = null;
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function thumb(u) { return String(u || '').replace(/\/(originals|\d+x)\//, '/474x/'); }
+  function money(n) { return Number(n).toLocaleString('en-IN'); }
+  function low(s) { return String(s || '').toLowerCase(); }
+
+  function readUrl() {
+    var p = new URLSearchParams(location.search);
+    F.q = p.get('q') || ''; F.cat = p.get('cat') || ''; F.ven = p.get('seller') || ''; F.size = p.get('size') || ''; F.color = p.get('color') || '';
+    F.price = p.get('price') || ''; F.sort = p.get('sort') || 'new'; F.stock = p.get('stock') === '1';
+  }
+  function saveUrl() {
+    var p = new URLSearchParams();
+    if (F.q) p.set('q', F.q); if (F.cat) p.set('cat', F.cat); if (F.ven && !FIXED) p.set('seller', F.ven); if (F.size) p.set('size', F.size); if (F.color) p.set('color', F.color);
+    if (F.price) p.set('price', F.price); if (F.sort !== 'new') p.set('sort', F.sort); if (F.stock) p.set('stock', '1');
+    var s = p.toString(); try { history.replaceState(null, '', location.pathname + (s ? '?' + s : '')); } catch (e) { /* not allowed here: the filters still work */ }
+  }
+
+  function prepare() {
+    var it = D.it;
+    for (var i = 0; i < it.length; i++) {
+      var r = it[i];
+      r[10] = low(r[1] + ' ' + D.cats[r[4]] + ' ' + D.vens[r[5]].n + ' ' + r[9] + ' ' + r[7].join(' '));
+    }
+  }
+
+  function topValues(idx, limit) {
+    var n = {}, label = {};
+    D.it.forEach(function (r) { r[idx].forEach(function (v) { var k = low(v).trim(); if (!k) return; n[k] = (n[k] || 0) + 1; if (!label[k]) label[k] = String(v).trim(); }); });
+    return Object.keys(n).sort(function (a, b) { return n[b] - n[a]; }).slice(0, limit).map(function (k) { return [k, label[k], n[k]]; });
+  }
+
+  function matches(r, skip) {
+    if (F.stock && r[6] === 1) return false;
+    if (skip !== 'cat' && F.cat !== '' && D.cats[r[4]] !== F.cat) return false;
+    if (F.ven !== '' && !FIXED && String(r[5]) !== F.ven) return false;
+    if (F.size && !r[8].some(function (s) { return low(s).trim() === F.size; })) return false;
+    if (F.color && !r[7].some(function (s) { return low(s).trim() === F.color; })) return false;
+    if (F.price) {
+      var b = F.price.split('-'), lo = Number(b[0]) || 0, hi = b[1] ? Number(b[1]) : Infinity;
+      if (!(r[2] > 0) || r[2] < lo || r[2] >= hi) return false;
+    }
+    if (F.q) {
+      var words = low(F.q).split(/\s+/).filter(Boolean);
+      for (var i = 0; i < words.length; i++) if (r[10].indexOf(words[i]) === -1) return false;
+    }
+    return true;
+  }
+
+  function compute() {
+    view = D.it.filter(function (r) { return matches(r); });
+    if (F.sort === 'pl') view = view.map(function (r, i) { return [r, i]; }).sort(function (a, b) { var x = a[0][2] || Infinity, y = b[0][2] || Infinity; return x - y || a[1] - b[1]; }).map(function (x) { return x[0]; });
+    if (F.sort === 'ph') view = view.map(function (r, i) { return [r, i]; }).sort(function (a, b) { return (b[0][2] || 0) - (a[0][2] || 0) || a[1] - b[1]; }).map(function (x) { return x[0]; });
+  }
+
+  function card(r, eager) {
+    var a = el('a', 'card'); a.href = '/p/' + r[0] + '/';
+    var im = el('div', 'im'), img = document.createElement('img');
+    var t = thumb(r[3]); img.src = t; img.alt = r[1]; img.width = 474; img.height = 632; img.decoding = 'async'; if (!eager) img.loading = 'lazy';
+    if (t !== r[3]) img.onerror = function () { img.onerror = null; img.src = r[3]; };
+    im.appendChild(img); a.appendChild(im); a.appendChild(el('div', 'nm', r[1]));
+    if (r[2] > 0) a.appendChild(el('div', 'pr', '\u20B9' + money(r[2])));
+    return a;
+  }
+
+  function renderGrid(reset) {
+    if (reset) { ui.grid.textContent = ''; gridDone = 0; }
+    var end = Math.min(shown, view.length);
+    for (var i = gridDone; i < end; i++) ui.grid.appendChild(card(view[i], i < 4));
+    gridDone = end;
+    ui.more.hidden = gridDone >= view.length;
+    ui.empty.hidden = view.length > 0;
+    var total = D.it.length;
+    ui.count.textContent = view.length === total ? total + ' products' : view.length + ' of ' + total + ' products';
+    ui.clear.hidden = !(F.q || F.cat || F.ven || F.size || F.color || F.price || F.stock || F.sort !== 'new');
+  }
+
+  function refresh() { shown = STEP; compute(); renderGrid(true); saveUrl(); drawChips(); }
+
+  function drawChips() {
+    var n = {}; D.it.forEach(function (r) { if (matches(r, 'cat')) { var c = D.cats[r[4]]; n[c] = (n[c] || 0) + 1; } });
+    var names = Object.keys(n).sort(function (a, b) { return n[b] - n[a]; });
+    ui.chips.textContent = '';
+    var all = el('button', F.cat === '' ? 'on' : '', 'All'); all.type = 'button'; all.onclick = function () { F.cat = ''; refresh(); }; ui.chips.appendChild(wrapLi(all));
+    names.slice(0, 40).forEach(function (c) {
+      var b = el('button', F.cat === c ? 'on' : '', c + ' (' + n[c] + ')'); b.type = 'button'; b.onclick = function () { F.cat = c; refresh(); }; ui.chips.appendChild(wrapLi(b));
+    });
+    if (F.cat && !n[F.cat]) { var z = el('button', 'on', F.cat + ' (0)'); z.type = 'button'; ui.chips.appendChild(wrapLi(z)); }
+  }
+  function wrapLi(x) { var li = document.createElement('li'); li.appendChild(x); return li; }
+
+  function select(label, opts, value, onchange) {
+    var s = document.createElement('select'); s.setAttribute('aria-label', label);
+    opts.forEach(function (o) { var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; if (o[0] === value) op.selected = true; s.appendChild(op); });
+    s.onchange = function () { onchange(s.value); };
+    return s;
+  }
+
+  function build() {
+    root.textContent = '';
+    var bar = el('div', 'lvbar');
+    var q = document.createElement('input'); q.type = 'search'; q.placeholder = 'Search products'; q.setAttribute('aria-label', 'Search products'); q.value = F.q;
+    var timer = null; q.oninput = function () { clearTimeout(timer); timer = setTimeout(function () { F.q = q.value.trim(); refresh(); }, 200); };
+    bar.appendChild(q);
+    if (!FIXED && D.vens.length > 1) {
+      var vo = [['', 'All sellers']]; D.vens.forEach(function (v, i) { vo.push([String(i), v.n]); });
+      vo.sort(function (a, b) { return a[0] === '' ? -1 : b[0] === '' ? 1 : a[1].localeCompare(b[1]); });
+      bar.appendChild(select('Seller', vo, F.ven, function (v) { F.ven = v; refresh(); }));
+    }
+    var sizes = topValues(8, 24), colors = topValues(7, 30);
+    if (sizes.length) bar.appendChild(select('Size', [['', 'Any size']].concat(sizes.map(function (x) { return [x[0], x[1]]; })), F.size, function (v) { F.size = v; refresh(); }));
+    if (colors.length) bar.appendChild(select('Colour', [['', 'Any colour']].concat(colors.map(function (x) { return [x[0], x[1]]; })), F.color, function (v) { F.color = v; refresh(); }));
+    bar.appendChild(select('Price', BANDS, F.price, function (v) { F.price = v; refresh(); }));
+    bar.appendChild(select('Sort', [['new', 'Newest first'], ['pl', 'Price: low to high'], ['ph', 'Price: high to low']], F.sort, function (v) { F.sort = v; refresh(); }));
+    var lab = el('label', 'ck'), cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = F.stock; cb.onchange = function () { F.stock = cb.checked; refresh(); };
+    lab.appendChild(cb); lab.appendChild(document.createTextNode('In stock only')); bar.appendChild(lab);
+    var clear = el('button', '', 'Clear filters'); clear.type = 'button'; clear.onclick = function () { F = { q: '', cat: '', ven: '', size: '', color: '', price: '', sort: 'new', stock: false }; build(); refresh(); };
+    bar.appendChild(clear);
+    var chips = el('ul', 'fchips'); chips.setAttribute('aria-label', 'Filter by category');
+    var count = el('p', 'lvcnt'); count.setAttribute('role', 'status');
+    var grid = el('div', 'grid');
+    var empty = el('p', 'muted', 'No products match these filters. Try fewer filters or a different word.'); empty.hidden = true;
+    var more = el('button', 'lvmore', 'Show more'); more.type = 'button'; more.onclick = function () { shown += STEP; renderGrid(false); };
+    root.appendChild(bar); root.appendChild(chips); root.appendChild(count); root.appendChild(grid); root.appendChild(empty); root.appendChild(more);
+    ui = { bar: bar, chips: chips, count: count, grid: grid, empty: empty, more: more, clear: clear };
+    if (obs) obs.disconnect();
+    if ('IntersectionObserver' in window) { obs = new IntersectionObserver(function (e) { if (e[0].isIntersecting && !more.hidden) more.click(); }, { rootMargin: '600px' }); obs.observe(more); }
+  }
+
+  fetch(SRC).then(function (r) { if (!r.ok) throw new Error('listing'); return r.json(); }).then(function (d) {
+    if (!d || !Array.isArray(d.it) || !d.it.length) return;
+    D = d; prepare(); readUrl();
+    if (FIXED) F.ven = '';
+    build(); compute(); renderGrid(true); drawChips();
+    if (plain) plain.hidden = true;   // the plain page stays in the HTML for search engines; shoppers get the interactive list
+  }).catch(function () { /* the plain page remains */ });
+})();
+`;
+const VENDORS_JS = String.raw`/* ArtistryC sellers directory: search, category filter and sorting for /vendors/. The seller cards are already in the HTML; this only shows or hides them. */
+(function () {
+  var list = document.getElementById('vl'), bar = document.getElementById('vbar'); if (!list || !bar) return;
+  var q = document.getElementById('vq'), sort = document.getElementById('vs'), chips = document.getElementById('vcats'), count = document.getElementById('vn'), none = document.getElementById('vnone');
+  var cards = Array.prototype.slice.call(list.children), cat = '', text = '';
+  function low(s) { return String(s || '').toLowerCase(); }
+  function apply() {
+    var shown = 0, words = low(text).split(/\s+/).filter(Boolean);
+    cards.forEach(function (c) {
+      var ok = true, hay = c.getAttribute('data-n') || '';
+      if (cat && ('|' + (c.getAttribute('data-c') || '') + '|').indexOf('|' + cat + '|') === -1) ok = false;
+      for (var i = 0; ok && i < words.length; i++) if (hay.indexOf(words[i]) === -1) ok = false;
+      c.hidden = !ok; if (ok) shown++;
+    });
+    if (count) count.textContent = shown === cards.length ? cards.length + ' sellers' : shown + ' of ' + cards.length + ' sellers';
+    if (none) none.hidden = shown > 0;
+  }
+  function order() {
+    var by = sort ? sort.value : 'az';
+    var sorted = cards.slice().sort(function (a, b) {
+      if (by === 'most') return (Number(b.getAttribute('data-p')) - Number(a.getAttribute('data-p'))) || (a.getAttribute('data-a') || '').localeCompare(b.getAttribute('data-a') || '');
+      return (a.getAttribute('data-a') || '').localeCompare(b.getAttribute('data-a') || '');
+    });
+    sorted.forEach(function (c) { list.appendChild(c); });
+  }
+  if (q) q.oninput = function () { text = q.value.trim(); apply(); };
+  if (sort) sort.onchange = order;
+  if (chips) Array.prototype.forEach.call(chips.querySelectorAll('button'), function (b) {
+    b.onclick = function () {
+      cat = b.getAttribute('data-c') || '';
+      Array.prototype.forEach.call(chips.querySelectorAll('button'), function (x) { x.className = x === b ? 'on' : ''; });
+      apply();
+    };
+  });
+  bar.hidden = false; apply();
+})();
+`;
+
 // ---------- page building blocks ----------
 const CSS = `:root{--b:${BRAND.primary};--bi:${BRAND.ink};--ac:${BRAND.accent};--rd:${RADIUS}}*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#111;background:#fff}
 a{color:inherit}header.top{border-bottom:1px solid #eee;padding:12px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
@@ -344,7 +530,15 @@ header.top{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.96);bac
 header.top{box-shadow:0 1px 2px rgba(0,0,0,.06);border-bottom:1px solid #f3f4f6;padding:14px 16px}header.top .brand{letter-spacing:-.05em;font-size:20px;font-weight:900}header.top nav a:not(.shop){background:#f3f4f6;border-radius:999px;padding:8px 14px;font-weight:700;color:#111}
 .stock{font-size:12px;font-weight:700;margin:2px 0 8px}.stock.ok{color:#15803d}.stock.no{color:#9ca3af}.stock.ask{color:#111}a.orig{font-size:12px;font-weight:700;text-decoration:underline}
 .btn{font-weight:700;min-height:52px}.btn.wa{background:#25d366;color:#fff}.btn.alt{background:var(--b);color:var(--bi)}
-footer{border-top:1px solid #eee;margin-top:36px;padding:20px 16px;font-size:13px;color:#666}footer a{margin-right:14px}`;
+footer{border-top:1px solid #eee;margin-top:36px;padding:20px 16px;font-size:13px;color:#666}footer a{margin-right:14px}
+.lvbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}.lvbar input[type=search]{flex:1 1 220px;min-height:44px;padding:0 16px;border:1px solid #d1d5db;border-radius:999px;font-size:16px}
+.lvbar select{min-height:44px;padding:0 12px;border:1px solid #d1d5db;border-radius:999px;font-size:14px;background:#fff;max-width:100%}.lvbar label.ck{display:inline-flex;gap:6px;align-items:center;font-size:14px;min-height:44px}
+.lvbar button,.lvmore{min-height:44px;padding:0 18px;border:1px solid #d1d5db;border-radius:999px;background:#fff;font-size:14px;font-weight:700;cursor:pointer}.lvmore{display:block;margin:22px auto}.lvcnt{font-size:14px;color:#666;margin:0 0 10px}
+.fchips button{flex:0 0 auto;white-space:nowrap;padding:8px 14px;border:1px solid #d1d5db;border-radius:999px;font-size:13px;background:#fff;cursor:pointer}.fchips button.on{background:var(--b);color:var(--bi);border-color:var(--b)}
+.vgrid{display:grid;gap:14px;grid-template-columns:1fr;list-style:none;margin:0;padding:0}@media(min-width:640px){.vgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(min-width:1000px){.vgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.vc{border:1px solid #e5e7eb;border-radius:var(--rd);padding:14px;display:flex;flex-direction:column;gap:8px}.vh{display:flex;gap:12px;align-items:center;text-decoration:none}
+.lg{width:56px;height:56px;border-radius:14px;background:#f2f2f2;overflow:hidden;flex:0 0 56px;display:flex;align-items:center;justify-content:center;font-weight:900;color:#555}.lg img{width:100%;height:100%;object-fit:cover;display:block}
+.vh b{display:block;font-size:16px}.vh small{color:#666;font-size:12px}.vm{font-size:13px;color:#444}.vc .tags{margin:0}.vc .tags li{font-size:11px}[hidden]{display:none!important}`;
 
 function analyticsSnippet() {
   if (!cfg.ga4MeasurementId) return '';
@@ -462,13 +656,14 @@ function productPage(it) {
 }
 
 // ---------- category pages + home ----------
-function pagerHtml(c, page, pages) {
+function pagerFor(urlFn, page, pages) {
   if (pages < 2) return '';
   const nums = new Set([1, pages, page - 2, page - 1, page, page + 1, page + 2].filter(n => n >= 1 && n <= pages));
   let out = '<nav class="pager" aria-label="Pages">', last = 0;
-  [...nums].sort((a, b) => a - b).forEach(n => { if (last && n > last + 1) out += '<span>&hellip;</span>'; out += n === page ? `<span class="on" aria-current="page">${n}</span>` : `<a href="${esc(catUrl(c, n))}">${n}</a>`; last = n; });
+  [...nums].sort((a, b) => a - b).forEach(n => { if (last && n > last + 1) out += '<span>&hellip;</span>'; out += n === page ? `<span class="on" aria-current="page">${n}</span>` : `<a href="${esc(urlFn(n))}">${n}</a>`; last = n; });
   return out + '</nav>';
 }
+const pagerHtml = (c, page, pages) => pagerFor(n => catUrl(c, n), page, pages);
 function categoryPage(c, list, page, pages) {
   const slice = list.slice((page - 1) * cfg.categoryPageSize, page * cfg.categoryPageSize);
   const url = catUrl(c, page);
@@ -484,16 +679,46 @@ function categoryPage(c, list, page, pages) {
   h += slice.map((it, i) => cardHtml(it, i < 2)).join('') + '</div>' + pagerHtml(c, page, pages) + '</div>' + pageBottom();
   return h;
 }
-function homePage() {
-  const description = (cfg.brandName + ' - ' + cfg.tagline + '. Browse sarees, lehengas, suits, kurtis and more, then order on WhatsApp.').slice(0, 158);
+// ---------- listing data for shoppers: search, filters and "load more" on /products/ and on every seller page ----------
+// The plain HTML pages (what Google reads) keep their numbered pages. On top of that every shopper gets the WHOLE list of products from a small
+// data file (listing/all.json, listing/<seller>.json) with search, category, size, colour, price and seller filters. If the file cannot load, the plain page stays.
+const PAGE_SIZE = Math.max(12, Number(cfg.categoryPageSize) || 60);
+const lpUrl = n => cfg.siteUrl + '/' + LP + '/' + (n > 1 ? 'page/' + n + '/' : '');
+const shopItems = items.filter(it => statusOf(it) !== 'duplicate');   // everything a shopper can open (a page that is not offered to Google still works for shoppers)
+const shopByVendor = new Map(); for (const it of shopItems) { const k = it.vendorCode || ''; if (!shopByVendor.has(k)) shopByVendor.set(k, []); shopByVendor.get(k).push(it); }
+function listingData(arr) {
+  const cs = [], ci = new Map(), vs = [], vi = new Map();
+  const rows = arr.map(it => {
+    const c = it.category || 'Other'; if (!ci.has(c)) { ci.set(c, cs.length); cs.push(c); }
+    const k = it.vendorCode || it.vendor || ''; if (!vi.has(k)) { vi.set(k, vs.length); vs.push({ n: it.vendor || cfg.brandName }); }
+    const stk = it.stock === 'In Stock' ? 0 : it.stock === 'Out of Stock' ? 1 : 2;   // 0 in stock, 1 out of stock, 2 ask the seller
+    return [slugOf.get(it), cleanTitle(it.title), Number(it.price) > 0 ? Number(it.price) : 0, it.img, ci.get(c), vi.get(k), stk, colorsOf(it).slice(0, 6), sizesOf(it).slice(0, 12), tagList(it).slice(0, 6).join(', ')];
+  });
+  return JSON.stringify({ cats: cs, vens: vs, it: rows });
+}
+function homePage(page, pages) {
+  page = page || 1; pages = pages || 1;
+  const url = lpUrl(page);
+  const description = (page > 1 ? 'All ' + WORD + ' from ' + cfg.brandName + ', page ' + page + '. Order on WhatsApp.' : cfg.brandName + ' - ' + cfg.tagline + '. Browse sarees, lehengas, suits, kurtis and more, then order on WhatsApp.').slice(0, 158);
   const ld = [{ '@context': 'https://schema.org', '@type': 'WebSite', name: cfg.brandName, url: cfg.siteUrl + '/' },
     { '@context': 'https://schema.org', '@type': 'Organization', name: cfg.brandName, url: cfg.storeUrl + '/' }];
-  let h = head({ title: cfg.brandName + ' | ' + cfg.tagline, description, canonical: cfg.siteUrl + '/' + LP + '/', ld });
-  h += pageTop() + `<div class="wrap"><h1>${esc(cfg.brandName)}: ${esc(cfg.tagline)}</h1><p class="muted">Shop by category</p><ul class="chips">`;
-  h += [...cats.entries()].sort((a, b) => b[1].length - a[1].length).map(([c, l]) => `<li><a href="${esc(catUrl(c, 1))}">${esc(c)} (${l.length})</a></li>`).join('');
-  h += '</ul><h2>Newest ' + WORD + '</h2><div class="grid">' + listed.slice(0, cfg.categoryPageSize).map((it, i) => cardHtml(it, i < 2)).join('') + '</div></div>' + pageBottom();
+  let h = head({ title: page > 1 ? 'All ' + WORD + ' (page ' + page + ') | ' + cfg.brandName : cfg.brandName + ' | ' + cfg.tagline, description, canonical: url, ld: page > 1 ? [] : ld });
+  h = h.replace('</head>', (page > 1 ? `<link rel="prev" href="${esc(lpUrl(page - 1))}">` : '') + (page < pages ? `<link rel="next" href="${esc(lpUrl(page + 1))}">` : '') + '</head>');
+  const slice = listed.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  h += pageTop() + '<div class="wrap">';
+  if (page === 1) {
+    h += `<h1>${esc(cfg.brandName)}: ${esc(cfg.tagline)}</h1><p class="muted">Shop by category</p><ul class="chips">`;
+    h += [...cats.entries()].sort((a, b) => b[1].length - a[1].length).map(([c, l]) => `<li><a href="${esc(catUrl(c, 1))}">${esc(c)} (${l.length})</a></li>`).join('');
+    h += `</ul><h2>All ${WORD} (${shopItems.length})</h2><div id="lv" data-src="/listing/all.json"></div>`;
+  } else {
+    h += `<nav class="crumbs"><a href="${esc(cfg.siteUrl)}/">Home</a> &rsaquo; <a href="${esc(lpUrl(1))}">All ${WORD}</a> &rsaquo; Page ${page}</nav><h1>All ${WORD}, page ${page}</h1>`;
+  }
+  h += '<div id="sp"><div class="grid">' + slice.map((it, i) => cardHtml(it, i < 2)).join('') + '</div>' + pagerFor(lpUrl, page, pages) + '</div>';
+  if (page === 1) h += '<script src="/listing.js" defer></script>';
+  h += '</div>' + pageBottom();
   return h;
 }
+const lpPages = Math.max(1, Math.ceil(listed.length / PAGE_SIZE));
 
 // ---------- write everything ----------
 fs.mkdirSync(outDir, { recursive: true });
@@ -507,13 +732,16 @@ for (const [c, list] of cats) {
     if (list.some(x => statusOf(x) === 'ok')) pageUrls.push(catUrl(c, p)); nCatPages++;
   }
 }
-write(LP + '/index.html', homePage());
+write(LP + '/index.html', homePage(1, lpPages));
+for (let p = 2; p <= lpPages; p++) { write(LP + '/page/' + p + '/index.html', homePage(p, lpPages)); pageUrls.push(lpUrl(p)); }
+write('listing/all.json', listingData(shopItems));
+write('listing.js', LISTING_JS); write('vendors.js', VENDORS_JS);
 if (LP !== 'designs') write('designs/index.html', `<!doctype html><html lang="en-IN"><head><meta charset="utf-8"><title>Moved</title><meta name="robots" content="noindex,follow"><link rel="canonical" href="${esc(cfg.siteUrl)}/${LP}/"><meta http-equiv="refresh" content="0;url=${esc(cfg.siteUrl)}/${LP}/"><script>location.replace(${JSON.stringify(cfg.siteUrl + '/' + LP + '/')})</script></head><body><a href="${esc(cfg.siteUrl)}/${LP}/">Continue</a></body></html>`);   // old address keeps working
 // the front page of shop.* is the REAL shop app (cart, checkout, filters, next/previous), kept in app/index.html of the repo.
 // Without that file the plain listing is used instead, so the address never goes blank.
 let appHtml = '';
 try { appHtml = fs.readFileSync(path.join(repoDir, 'app', 'index.html'), 'utf8'); } catch (e) { /* not uploaded yet */ }
-write('index.html', appHtml || homePage());
+write('index.html', appHtml || homePage(1, lpPages));
 console.log(appHtml ? 'Front page: the shop app (app/index.html)' : 'Front page: plain listing (upload app/index.html to switch the shop app on)');
 
 // ---------- seller trust pages, policy pages ----------
@@ -528,6 +756,15 @@ function badgeList(v) {
   return b;
 }
 let nVendorPages = 0;
+const vendorPageUrl = (v, n) => vendorUrl(v.vendorCode) + (n > 1 ? 'page/' + n + '/' : '');
+function vendorStatic(v) { const mine = listed.filter(it => it.vendorCode === v.vendorCode); return mine.length ? mine : (shopByVendor.get(v.vendorCode) || []); }   // what the plain page lists: pages worth indexing, or all of them when none is yet
+function vendorListPage(v, page, pages) {
+  const name = v.vendorName, stat = vendorStatic(v).slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  let h = head({ gtm: v.gtm, title: name + ' (page ' + page + ') | Seller on ' + cfg.brandName, description: (WORD_CAP + ' by ' + name + ' on ' + cfg.brandName + ', page ' + page + '.').slice(0, 158), canonical: vendorPageUrl(v, page) });
+  h += pageTop() + `<div class="wrap"><nav class="crumbs"><a href="${esc(cfg.siteUrl)}/">Home</a> &rsaquo; <a href="${esc(cfg.siteUrl)}/vendors/">Sellers</a> &rsaquo; <a href="${esc(vendorUrl(v.vendorCode))}">${esc(name)}</a> &rsaquo; Page ${page}</nav><h1>${esc(WORD_CAP)} by ${esc(name)}, page ${page}</h1><div class="grid">`;
+  h += stat.map(it => cardHtml(it, false)).join('') + '</div>' + pagerFor(n => vendorPageUrl(v, n), page, pages) + '</div>' + pageBottom();
+  return h;
+}
 function vendorPage(v) {
   const t = v.trust || {}, ver = t.verified || {}, url = vendorUrl(v.vendorCode), name = v.vendorName;
   const mine = listed.filter(it => it.vendorCode === v.vendorCode);
@@ -558,19 +795,45 @@ function vendorPage(v) {
   if (locs.length) h += '<h2>Where to find them</h2>' + locs.map(l => `<p style="margin:6px 0"><b>${esc(l.label || 'Store')}</b>: ${esc([l.city, l.state, l.pincode].filter(Boolean).join(', '))}${l.opensForVisits ? ' &middot; open for visits' : ''}${l.pickup ? ' &middot; pickup available' : ''}</p>`).join('');
   h += `<div class="btns"><a class="btn wa" href="${esc(waLink(v.whatsapp, 'Hi ' + name + ', I found you on ' + cfg.brandName + ' ' + url))}" rel="nofollow noopener">Message on WhatsApp</a>${v.website ? `<a class="btn alt" href="${esc(v.website)}" rel="nofollow noopener">Visit their website</a>` : ''}${t.instagram ? `<a class="btn alt" href="${esc(t.instagram)}" rel="nofollow noopener">Instagram</a>` : ''}${t.googleMaps ? `<a class="btn alt" href="${esc(t.googleMaps)}" rel="nofollow noopener">Google Maps</a>` : ''}</div>`;
   const ph = (t.photos || []).filter(isHttps).slice(0, 6); if (ph.length) h += '<h2>Photos from the seller</h2><div class="thumbs">' + ph.map(u => `<div class="t" style="width:120px"><img src="${esc(u)}" alt="${esc(name)} photo" width="120" height="160" loading="lazy" decoding="async"></div>`).join('') + '</div>';
-  if (mine.length) h += `<h2>${WORD_CAP} by ${esc(name)} (${mine.length})</h2><div class="grid">` + mine.slice(0, 40).map(it => cardHtml(it, false)).join('') + '</div>';
+  const allMine = shopByVendor.get(v.vendorCode) || [], stat = vendorStatic(v), vp = Math.max(1, Math.ceil(stat.length / PAGE_SIZE));
+  if (allMine.length) h += `<h2>${WORD_CAP} by ${esc(name)} (${allMine.length})</h2><div id="lv" data-vendor="1" data-src="/listing/${esc(vendorSlugs.get(v.vendorCode))}.json"></div><div id="sp"><div class="grid">` + stat.slice(0, PAGE_SIZE).map(it => cardHtml(it, false)).join('') + '</div>' + pagerFor(n => vendorPageUrl(v, n), 1, vp) + '</div><script src="/listing.js" defer></script>';
   h += '</div>' + pageBottom();
   return h;
 }
+const VTYPE = { manufacturer: 'Manufacturer', wholesaler: 'Wholesaler', retail_store: 'Retail store', online_reseller: 'Online seller', service_provider: 'Service provider' };
+function vendorCard(v) {
+  const its = shopByVendor.get(v.vendorCode) || [], cc = new Map();
+  its.forEach(it => { const c = it.category || 'Other'; cc.set(c, (cc.get(c) || 0) + 1); });
+  const cats = [...cc.entries()].sort((a, b) => b[1] - a[1]);
+  const loc = (v.locations || [])[0], where = loc ? [loc.city, loc.state].filter(Boolean).join(', ') : '', type = VTYPE[v.vendorType] || '';
+  const sub = [type, where].filter(Boolean).join(' \u00B7 ');
+  const initials = String(v.vendorName).split(/\s+/).map(w => w.charAt(0)).join('').slice(0, 2).toUpperCase() || '?';
+  const hay = [v.vendorName, type, where].concat(cats.map(x => x[0])).join(' ').toLowerCase();
+  return `<li class="vc" data-a="${esc(v.vendorName)}" data-n="${esc(hay)}" data-c="${esc(cats.map(x => x[0].toLowerCase().replace(/\|/g, ' ')).join('|'))}" data-p="${its.length}">` +
+    `<a class="vh" href="${esc(vendorUrl(v.vendorCode))}"><span class="lg">${isHttps(v.logoUrl) ? `<img src="${esc(v.logoUrl)}" alt="" width="56" height="56" loading="lazy" data-i="${esc(initials)}" onerror="this.parentNode.textContent=this.getAttribute('data-i')">` : esc(initials)}</span><span><b>${esc(v.vendorName)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></a>` +
+    `<div class="vm">${its.length} ${esc(WORD)}</div>` + (cats.length ? '<ul class="tags">' + cats.slice(0, 4).map(x => `<li>${esc(x[0])}</li>`).join('') + '</ul>' : '') + '</li>';
+}
 function vendorsIndex() {
   const url = cfg.siteUrl + '/vendors/';
+  const sorted = DIRECTORY.slice().sort((a, b) => String(a.vendorName).localeCompare(String(b.vendorName)));
+  const catVendors = new Map();   // category -> number of sellers that sell it
+  sorted.forEach(v => new Set((shopByVendor.get(v.vendorCode) || []).map(it => it.category || 'Other')).forEach(c => catVendors.set(c, (catVendors.get(c) || 0) + 1)));
+  const chips = [...catVendors.entries()].sort((a, b) => b[1] - a[1]).slice(0, 24);
   let h = head({ title: 'Sellers on ' + cfg.brandName, description: ('Meet the sellers on ' + cfg.brandName + ': see their return policy, delivery details and ' + WORD + '.').slice(0, 158), canonical: url });
-  h += pageTop() + `<div class="wrap"><nav class="crumbs"><a href="${esc(cfg.siteUrl)}/">Home</a> &rsaquo; Sellers</nav><h1>Sellers on ${esc(cfg.brandName)}</h1><p class="muted">Every seller below has signed up and been approved. Open a seller to see their details, policies and ${WORD}.</p><ul class="chips" style="margin-top:14px">`;
-  h += DIRECTORY.slice().sort((a, b) => a.vendorName.localeCompare(b.vendorName)).map(v => `<li><a href="${esc(vendorUrl(v.vendorCode))}">${esc(v.vendorName)}</a></li>`).join('') + '</ul></div>' + pageBottom();
+  h += pageTop() + `<div class="wrap"><nav class="crumbs"><a href="${esc(cfg.siteUrl)}/">Home</a> &rsaquo; Sellers</nav><h1>Sellers on ${esc(cfg.brandName)}</h1><p class="muted">Every seller below has signed up and been approved. Open a seller to see their details, policies and ${WORD}.</p>`;
+  h += `<div id="vbar" hidden><div class="lvbar"><input id="vq" type="search" placeholder="Search sellers, places or categories" aria-label="Search sellers"><select id="vs" aria-label="Sort sellers"><option value="az">A to Z</option><option value="most">Most ${esc(WORD)}</option></select></div>`;
+  h += '<ul class="fchips" id="vcats" aria-label="Filter by category"><li><button type="button" class="on" data-c="">All</button></li>' + chips.map(x => `<li><button type="button" data-c="${esc(x[0].toLowerCase().replace(/\|/g, ' '))}">${esc(x[0])} (${x[1]})</button></li>`).join('') + '</ul><p class="lvcnt" id="vn" role="status"></p></div>';
+  h += '<ul class="vgrid" id="vl">' + sorted.map(vendorCard).join('') + '</ul><p class="muted" id="vnone" hidden>No sellers match. Try a different word or category.</p></div><script src="/vendors.js" defer></script>' + pageBottom();
   return h;
 }
 if (DIRECTORY.length) {
-  DIRECTORY.forEach(v => { write('vendor/' + vendorSlugs.get(v.vendorCode) + '/index.html', vendorPage(v)); pageUrls.push(vendorUrl(v.vendorCode)); nVendorPages++; });
+  DIRECTORY.forEach(v => {
+    const slug = vendorSlugs.get(v.vendorCode);
+    write('vendor/' + slug + '/index.html', vendorPage(v)); pageUrls.push(vendorUrl(v.vendorCode)); nVendorPages++;
+    write('listing/' + slug + '.json', listingData(shopByVendor.get(v.vendorCode) || []));
+    const vp = Math.max(1, Math.ceil(vendorStatic(v).length / PAGE_SIZE));
+    for (let p = 2; p <= vp; p++) { write('vendor/' + slug + '/page/' + p + '/index.html', vendorListPage(v, p, vp)); pageUrls.push(vendorPageUrl(v, p)); }
+  });
   write('vendors/index.html', vendorsIndex()); pageUrls.push(cfg.siteUrl + '/vendors/');
 }
 
@@ -725,6 +988,8 @@ const lines = [
   'In the Google Shopping feed:         ' + feedItems.length,
   'NOT in the Shopping feed (no price): ' + skipped.noPrice + '   <- add a price in your sheet and they join the feed automatically',
   'Titles tidied (hashtags/dates out):  ' + cleaned,
+  'Listing pages with search and filters: /' + LP + '/ and each seller page, from listing/all.json (' + shopItems.length + ' products) and listing/<seller>.json\n' +
+  '  plain numbered pages (for Google):  ' + lpPages + ' for /' + LP + '/ (' + PAGE_SIZE + ' per page)\n' +
   'Seller trust pages built:            ' + nVendorPages + (DIRECTORY.length ? '' : '   <- none yet (platform/directory.json not found)'),
   'Photo analysis available for:        ' + items.filter(it => ENR[it.id]).length + ' of ' + items.length + ' products' + (Object.keys(ENR).length ? '' : '   <- run "Analyse product photos" in GitHub Actions'),
   'Policy pages (privacy, terms, ...):  ' + (policyEnabled ? nPolicyPages + ' published' : 'NOT published. ' + (cfg.legal.reviewedByOwner === true ? 'Fill in: ' + legalMissing.join(', ') : 'Fill in legal details in seo/site.config.json and set "reviewedByOwner": true after you have read them')),
