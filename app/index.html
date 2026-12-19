@@ -397,9 +397,11 @@ gtag('config', 'G-4QRB1X9WMF');
     .pin-pos { font-size:11px; font-weight:700; color:#6b6b6b; min-width:52px; text-align:center; font-variant-numeric:tabular-nums; }
     @media (max-width:480px){ .pin-pos { display:none; } .modal-header { gap:8px; padding-left:14px; padding-right:14px; } }
     /* Modal header: the shop's own logo and name (never the seller's), shown whole and scaled to fit */
-    .mbrand { display:flex; align-items:center; gap:10px; min-width:0; flex:1 1 auto; }
+    .mbrand { display:flex; align-items:center; justify-content:flex-start; gap:10px; min-width:0; flex:1 1 auto; text-align:left; }
     .mbrand img { display:block; height:34px; width:auto; max-width:min(190px,44vw); object-fit:contain; flex:0 0 auto; }
     .mbrand img[hidden] { display:none; }
+    .mbrand img { margin:0 !important; float:none !important; position:static !important; }   /* a WordPress theme must not centre the logo with auto margins */
+    .mbrand span { margin:0 !important; padding:0 !important; }
     .mbrand span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:800; font-size:14px; letter-spacing:.01em; color:#111; }
     .mbrand.wordmark span { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
     @media (max-width:480px){ .mbrand img { height:28px; max-width:46vw; } .mbrand span { font-size:13px; } }
