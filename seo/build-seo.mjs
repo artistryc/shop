@@ -76,6 +76,8 @@ const DEFAULTS = {
   ga4MeasurementId: 'G-4QRB1X9WMF',
   listingPath: 'products',   // the plain listing page: shop.artistryc.in/products/  (was /designs/)
   itemWord: 'products',      // wording on Google pages: "All products", "Newest products"
+  headCode: '', bodyStartCode: '', footerCode: '',   // your own code on every built page. Paste only code you trust.
+  googleTagIds: [],   // extra Google tag ids, e.g. ["AW-123456789"]
   gtmContainerId: '',   // e.g. GTM-XXXXXXX : Google Tag Manager on every product page (add any custom code inside GTM)
   categoryPageSize: 60,
   seoGate: true,               // true = offer Google only pages worth indexing (see the quality gate below); false = offer every page as before
@@ -312,7 +314,9 @@ for (const it of items) {
   if (seen.has(s)) throw new Error('Two products would share the web address "' + s + '" (ids ' + seen.get(s) + ' and ' + it.id + ')');
   seen.set(s, it.id); slugOf.set(it, s);
 }
-const urlOf = it => cfg.siteUrl + '/p/' + slugOf.get(it) + '/';
+// hosting: "server" builds one page per product; "static" gives each product a unique # link into the shop instead.
+if (cfg.hosting) cfg.productPages = cfg.hosting === 'server';
+const urlOf = it => cfg.productPages === false ? cfg.siteUrl + '/#pin=' + encodeURIComponent(it.id) : cfg.siteUrl + '/p/' + slugOf.get(it) + '/';
 
 const cats = new Map();
 for (const it of listed) { const c = it.category || 'Other'; if (!cats.has(c)) cats.set(c, []); cats.get(c).push(it); }
@@ -540,11 +544,12 @@ footer{border-top:1px solid #eee;margin-top:36px;padding:20px 16px;font-size:13p
 .lg{width:56px;height:56px;border-radius:14px;background:#f2f2f2;overflow:hidden;flex:0 0 56px;display:flex;align-items:center;justify-content:center;font-weight:900;color:#555}.lg img{width:100%;height:100%;object-fit:cover;display:block}
 .vh b{display:block;font-size:16px}.vh small{color:#666;font-size:12px}.vm{font-size:13px;color:#444}.vc .tags{margin:0}.vc .tags li{font-size:11px}[hidden]{display:none!important}`;
 
+const attrSnippet = () => `<script>(function(){try{var q=new window.URLSearchParams(location.search),s=q.get('utm_source')||(q.get('gclid')?'google':q.get('fbclid')?'facebook':''),m=q.get('utm_medium')||(q.get('gclid')?'cpc':''),h='';if(document.referrer)h=new window.URL(document.referrer).hostname;if(!s&&h&&h!==location.hostname){s=h.replace(/^www\\./,'');m='referral'}var a=JSON.parse(localStorage.getItem('attr')||'{}');if(s||!a.first){var t=[s||'direct',m,q.get('utm_campaign')||''].join('/');a.first=a.first||t;a.last=t;localStorage.setItem('attr',JSON.stringify(a))}}catch(e){}})();</script>`;
 function analyticsSnippet() {
-  if (!cfg.ga4MeasurementId) return '';
+  if (!cfg.ga4MeasurementId) return attrSnippet();
   const id = cfg.ga4MeasurementId;
   // Loaded only after the page has settled (first touch, or 4 seconds), so it can never slow the first screen
-  return `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${esc(id)}');(function(){var d=0;function go(){if(d)return;d=1;var s=document.createElement('script');s.async=1;s.src='https://www.googletagmanager.com/gtag/js?id=${esc(id)}';document.head.appendChild(s)}['scroll','touchstart','click','keydown'].forEach(function(e){addEventListener(e,go,{once:true,passive:true})});addEventListener('load',function(){setTimeout(go,4000)})})();</script>`;
+  return attrSnippet() + `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${esc(id)}');(function(){var d=0;function go(){if(d)return;d=1;var s=document.createElement('script');s.async=1;s.src='https://www.googletagmanager.com/gtag/js?id=${esc(id)}';document.head.appendChild(s)}['scroll','touchstart','click','keydown'].forEach(function(e){addEventListener(e,go,{once:true,passive:true})});addEventListener('load',function(){setTimeout(go,4000)})})();</script>`;
 }
 const GTM_RE = /^GTM-[A-Z0-9]{4,12}$/;
 const gtmIds = extra => [String((SITE.brand && SITE.brand.gtm) || cfg.gtmContainerId || '').trim().toUpperCase(), String(extra || '').trim().toUpperCase()].filter((x, i, a) => GTM_RE.test(x) && a.indexOf(x) === i);
@@ -555,13 +560,22 @@ function gtmHead(extra) {
 function gtmBody(extra) {
   return gtmIds(extra).map(id => `<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=${id}" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>`).join('');
 }
+const themeStyle = () => {
+  const t = cfg.theme || {}, v = ['ink', 'paper', 'line', 'muted'].filter(k => /^#[0-9a-f]{3,8}$/i.test(t[k] || '')).map(k => `--${k}:${t[k]}`).join(';');
+  const font = /^[A-Za-z0-9 ,'-]+$/.test(t.font || '') ? `body{font-family:${t.font}}` : '';
+  return v || font ? `<style id="vendor-theme">${v ? ':root:root{' + v + '}' : ''}${font}</style>` : '';
+};
+function extraTags() {
+  const ids = [].concat(cfg.googleTagIds || []).map(x => String(x).trim()).filter(x => /^(G|AW|GT|DC)-[A-Z0-9-]+$/i.test(x));
+  return ids.length ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${ids[0]}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());${ids.map(i => `gtag('config','${i}');`).join('')}</script>` : '';
+}
 function head({ title, description, canonical, image, ogType, ld, robots, gtm }) {
   const verify = (cfg.googleSiteVerification || []).map(t => `<meta name="google-site-verification" content="${esc(t)}">`).join('');
   return `<!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><meta name="description" content="${esc(description)}">
 <link rel="canonical" href="${esc(canonical)}"><meta name="robots" content="${robots || 'index,follow,max-image-preview:large'}">${verify}${gtmHead(gtm)}
 <meta property="og:site_name" content="${esc(cfg.brandName)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(canonical)}"><meta property="og:type" content="${ogType || 'website'}">${image ? `<meta property="og:image" content="${esc(image)}"><meta name="twitter:card" content="summary_large_image"><link rel="preconnect" href="https://i.pinimg.com" crossorigin>` : ''}
-<style>${CSS}</style>${(ld || []).map(o => `<script type="application/ld+json">${ldJson(o)}</script>`).join('')}</head><body>${gtmBody(gtm)}`;
+<style>${CSS}</style>${(ld || []).map(o => `<script type="application/ld+json">${ldJson(o)}</script>`).join('')}${extraTags()}${themeStyle()}${cfg.headCode || ''}</head><body>${gtmBody(gtm)}${cfg.bodyStartCode || ''}`;
 }
 function pageTop() {
   const nm = esc((BRAND.name || cfg.brandName).toUpperCase());
@@ -570,7 +584,7 @@ function pageTop() {
 }
 function pageBottom() {
   const links = [['Returns', cfg.returnPolicyUrl], ['Shipping', cfg.shippingPolicyUrl], ['Privacy', cfg.privacyPolicyUrl], ['Privacy request', policyEnabled ? cfg.siteUrl + '/privacy-request/' : ''], ['Terms', policyEnabled ? cfg.siteUrl + '/terms/' : ''], ['Contact', cfg.contactUrl]].filter(x => x[1]).map(x => `<a href="${esc(x[1])}">${x[0]}</a>`).join('');
-  return `<footer>${links}<span>&copy; ${new Date().getFullYear()} ${esc(cfg.brandName)}. Order on WhatsApp, we reply with price, size and delivery details.</span></footer>${analyticsSnippet()}</body></html>`;
+  return `<footer>${links}<span>&copy; ${new Date().getFullYear()} ${esc(cfg.brandName)}. Order on WhatsApp, we reply with price, size and delivery details.</span></footer>${analyticsSnippet()}${cfg.footerCode || ''}</body></html>`;
 }
 const lqStyle = it => { const e = ENR[it.id], u = e && lqSvgUri(e.lq); return u ? ` style="background:url('${u}') center/cover"` : ''; };
 function cardHtml(it, eager) {
@@ -722,7 +736,9 @@ const lpPages = Math.max(1, Math.ceil(listed.length / PAGE_SIZE));
 
 // ---------- write everything ----------
 fs.mkdirSync(outDir, { recursive: true });
-for (const it of items) { write('p/' + slugOf.get(it) + '/index.html', productPage(it)); nProductPages++; }
+// productPages false: no page per product. A tiny forwarder keeps old and shared links working (it opens the product in the shop).
+const forward = it => { const to = '/#pin=' + encodeURIComponent(it.id); return `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="0;url=${esc(to)}"><title>${esc(it.title)}</title><script>location.replace('/'+location.search+${JSON.stringify(to.slice(1)).replace(/</g, '\\u003c')})</script><a href="${esc(to)}">${esc(it.title)}</a>`; };
+for (const it of items) { write('p/' + slugOf.get(it) + '/index.html', cfg.productPages === false ? forward(it) : productPage(it)); nProductPages++; }
 const pageUrls = [cfg.siteUrl + '/', cfg.siteUrl + '/' + LP + '/'];
 let nCatPages = 0;
 for (const [c, list] of cats) {
@@ -741,8 +757,38 @@ if (LP !== 'designs') write('designs/index.html', `<!doctype html><html lang="en
 // Without that file the plain listing is used instead, so the address never goes blank.
 let appHtml = '';
 try { appHtml = fs.readFileSync(path.join(repoDir, 'app', 'index.html'), 'utf8'); } catch (e) { /* not uploaded yet */ }
+// A vendor's copy shows the vendor's brand and loads only the vendor's own data. Internal code names are left alone.
+function rebrand(html) {
+  const brand = String(cfg.brandName || '').replace(/["'`<>\\$]/g, '').trim();
+  if (!brand || brand === 'ArtistryC') return html;
+  const site = cfg.siteUrl.replace(/\/+$/, ''), host = new URL(site).host, store = (cfg.storeUrl || site).replace(/\/+$/, '');
+  return [[/https:\/\/artistryc\.github\.io\/shop\//g, site + '/'], [/https:\/\/cdn\.jsdelivr\.net\/gh\/artistryc\/shop@main\//g, site + '/'], [/https:\/\/raw\.githubusercontent\.com\/artistryc\/shop\/main\//g, site + '/'],
+    [/https:\/\/shop\.artistryc\.in/g, site], [/shop\.artistryc\.in/g, host], [/https:\/\/artistryc\.in/g, store], [/(['"])artistryc\.github\.io\1/g, "'" + host + "'"], [/(['"])artistryc\.in\1/g, "'" + new URL(store).host + "'"],
+    [/\bArtistryC\.in\b/g, brand], [/\bArtistryC\b(?![-_])/g, brand], [/\bARTISTRYC\b(?![-_])/g, brand.toUpperCase()]]
+    .reduce((t, [a, b]) => t.replace(a, () => b), html);
+}
+appHtml = rebrand(appHtml);
+if (appHtml) appHtml = appHtml.replace('</head>', () => themeStyle() + '</head>');
+if (appHtml && cfg.productPages === false) appHtml = appHtml.replace("SEO_SITE_URL ? SEO_SITE_URL + '/p/' + productSlug({ id: x.id, title: x._rawTitle }) + '/' : ''", "''");
 write('index.html', appHtml || homePage(1, lpPages));
 console.log(appHtml ? 'Front page: the shop app (app/index.html)' : 'Front page: plain listing (upload app/index.html to switch the shop app on)');
+
+// ---------- your own pages (the "Site Pages" tab of the Sheet) ----------
+let sitePages = [];
+try { sitePages = JSON.parse(fs.readFileSync(path.join(repoDir, 'platform', 'sitepages.json'), 'utf8')) || []; } catch (e) { /* none published */ }
+const TAKEN = /^(p|category|products|platform|app|seo|designs|vendor|vendors|data|assets|shop)$/;
+for (const pg of sitePages) {
+  if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(pg.slug || '') || TAKEN.test(pg.slug) || pg.slug === LP) { warn('page skipped, address not allowed: ' + pg.slug); continue; }
+  const url = cfg.siteUrl + (pg.home ? '/' : '/' + pg.slug + '/');
+  let h;
+  if (pg.type === 'html') h = String(pg.html || '').replace(/<\/head>/i, () => extraTags() + (cfg.headCode || '') + '</head>').replace(/<\/body>/i, () => (cfg.footerCode || '') + '</body>');
+  else h = head({ title: pg.title + ' | ' + cfg.brandName, description: pg.description || pg.title, canonical: url }) + (pg.header === false ? '' : pageTop()) + '<main>' + String(pg.html || '') + '</main>' +
+    (pg.footer === false ? (cfg.footerCode || '') + '</body></html>' : pageBottom());
+  h = h.replace(/\{\{product:([\w-]+)\}\}/g, (m, id) => { const it = items.find(x => String(x.id) === id); return it ? `<p><a href="${esc(urlOf(it))}">${esc(it.title)}</a></p>` : ''; });
+  if (pg.preview) { write(pg.slug + '/index.html', h.replace(/<head([^>]*)>/i, '<head$1><meta name="robots" content="noindex,nofollow">')); continue; }
+  if (pg.home) { write('index.html', h); write('shop/index.html', appHtml || homePage(1, lpPages)); pageUrls.push(cfg.siteUrl + '/shop/'); }
+  else { write(pg.slug + '/index.html', h); pageUrls.push(url); }
+}
 
 // ---------- seller trust pages, policy pages ----------
 const fmtMonth = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }); };
@@ -879,6 +925,7 @@ const today = new Date().toISOString().slice(0, 10);
 const sm = (ns, rows) => '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"' + (ns ? ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"' : '') + '>\n' + rows.join('\n') + '\n</urlset>\n';
 const chunks = [];
 for (let i = 0; i < listed.length; i += cfg.sitemapChunk) chunks.push(listed.slice(i, i + cfg.sitemapChunk));
+if (cfg.productPages === false) chunks.length = 0;   // forwarders are not listed for search engines
 chunks.forEach((chunk, i) => write('sitemap-products-' + (i + 1) + '.xml', sm(true, chunk.map(it =>
   `<url><loc>${xesc(urlOf(it))}</loc>${lastmodOf(it) ? '<lastmod>' + lastmodOf(it) + '</lastmod>' : ''}<image:image><image:loc>${xesc(it.img)}</image:loc><image:title>${xesc(seoTitle(it))}</image:title></image:image></url>`))));
 write('sitemap-pages.xml', sm(false, pageUrls.map(u => `<url><loc>${xesc(u)}</loc><lastmod>${today}</lastmod></url>`)));
@@ -929,6 +976,7 @@ write('feeds/pinterest.tsv', pinHead.join('\t') + '\n' + feedItems.map(it => { c
 {
   const HEAVY = ['additionalImages', 'shopperTip', 'externalLink']; let nd = 0;
   const lite = items.map(it => {
+    if (cfg.productPages === false) return it;
     const o = Object.assign({}, it), d = {};
     for (const k of HEAVY) { const v = o[k]; if (Array.isArray(v) ? v.length : String(v || '').trim()) d[k] = v; delete o[k]; }
     const full = String(o.desc || ''); if (full.length > 140) { d.desc = full; o.desc = full.slice(0, 140).replace(/\s+\S*$/, '') + '\u2026'; }

@@ -1,4 +1,5 @@
 {
+  "hosting": "static",
   "siteUrl": "https://shop.artistryc.in",
   "storeUrl": "https://artistryc.in",
   "brandName": "ArtistryC",
@@ -11,10 +12,10 @@
     "reviewedByOwner": false,
     "legalName": "ArtistryC",
     "address": "Bhayandar West",
-    "email": "mohit.jain.digital@gmail.com",
+    "email": "artistrycollections@gmail.com",
     "phone": "919619659727",
     "grievanceOfficerName": "Mohit Jain",
-    "grievanceOfficerEmail": "mohit.jain.digital@gmail.com",
+    "grievanceOfficerEmail": "artistrycollections@gmail.com",
     "grievanceOfficerPhone": "919619659727",
     "responseDays": 7
   },
