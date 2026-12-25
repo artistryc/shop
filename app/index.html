@@ -21,6 +21,8 @@
 
 <!-- GA4 measurement ID: change it inside the script below (GA_ID) -->
 <!-- human-qr:begin (source: MASTER/3-WEBSITE/shared/human-qr.js) -->
+<script>(function(){var q=new window.URLSearchParams(location.search),id=q.get('pin');if(id&&!location.hash){q.delete('pin');var s=q.toString();history.replaceState(null,'',location.pathname+(s?'?'+s:'')+'#pin='+encodeURIComponent(id))}})();</script>
+<script>(function(){try{var q=new window.URLSearchParams(location.search),s=q.get('utm_source')||(q.get('gclid')?'google':q.get('fbclid')?'facebook':''),m=q.get('utm_medium')||(q.get('gclid')?'cpc':''),h='';if(document.referrer)h=new window.URL(document.referrer).hostname;if(!s&&h&&h!==location.hostname){s=h.replace(/^www\./,'');m='referral'}var a=JSON.parse(localStorage.getItem('attr')||'{}');if(s||!a.first){var t=[s||'direct',m,q.get('utm_campaign')||''].join('/');a.first=a.first||t;a.last=t;localStorage.setItem('attr',JSON.stringify(a))}}catch(e){}})();</script>
 <script>
 /* ArtistryC "I am human" check: scan the QR code with your phone, type the 6-digit number it shows.
  * Self-contained (no outside library). Usage:
@@ -2863,7 +2865,7 @@ function modalDot_(vendor) {
             form.onsubmit = async (ev) => {
                 ev.preventDefault(); const go = box.querySelector('#payGo'); go.disabled = true; payNote_('One moment\u2026');
                 const tok = form.querySelector('[name="cf-turnstile-response"]');
-                const body = { route: 'checkout', payload: { via: 'master', vendorCode: cart[0].vendorCode, items: cart.map(c => ({ productId: c.id, qty: c.qty })), returnUrl: location.origin + location.pathname,
+                const body = { route: 'checkout', payload: { attribution: (function () { try { return JSON.parse(localStorage.getItem('attr') || '{}'); } catch (e) { return {}; } })(), via: 'master', vendorCode: cart[0].vendorCode, items: cart.map(c => ({ productId: c.id, qty: c.qty })), returnUrl: location.origin + location.pathname,
                     captchaToken: (hq && hq.token()) || (tok ? tok.value : ''), customer: { name: form.name.value, phone: form.phone.value, email: form.email.value, line1: form.line1.value, city: form.city.value, state: form.state.value, pincode: form.pincode.value } } };
                 try {
                     const r = await fetch(PLATFORM_API_URL, { method: 'POST', body: JSON.stringify(body) }).then(x => x.json());
