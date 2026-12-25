@@ -8,6 +8,7 @@ on:
       - 'platform/products.json'
       - 'platform/directory.json'
       - 'platform/site.json'
+      - 'platform/sitepages.json'
       - 'app/**'
       - 'seo/**'
       - '.github/workflows/seo-build.yml'
@@ -53,12 +54,31 @@ jobs:
             if (stale) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\nWARNING: ' + note + '. The Google Sheet job that publishes your feeds may have stopped.\n');
           "
       - uses: actions/configure-pages@v5
+      # Repository variable DEPLOY_TARGET: cloudflare, ftp, or empty for GitHub Pages.
+      - name: Publish to Cloudflare Pages
+        if: vars.DEPLOY_TARGET == 'cloudflare'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 pages deploy _site --project-name="${{ vars.CF_PROJECT }}" --branch=main
+      - name: Publish to shared hosting by FTPS
+        if: vars.DEPLOY_TARGET == 'ftp'
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_DIR: ${{ vars.FTP_DIR }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qq -y lftp
+          lftp -e "set ftp:ssl-force true; set ftp:ssl-protect-data true; mirror -R --parallel=4 _site '${FTP_DIR:-public_html}'; bye" --env-password -u "$FTP_USER" "$FTP_HOST"
       - uses: actions/upload-pages-artifact@v3
+        if: vars.DEPLOY_TARGET == ''
         with:
           path: _site
 
   deploy:
     needs: build
+    if: vars.DEPLOY_TARGET == ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
