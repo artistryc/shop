@@ -9,6 +9,7 @@ on:
       - 'platform/directory.json'
       - 'platform/site.json'
       - 'platform/sitepages.json'
+      - 'platform/settings.json'
       - 'app/**'
       - 'seo/**'
       - '.github/workflows/seo-build.yml'
