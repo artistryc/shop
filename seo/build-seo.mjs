@@ -314,6 +314,13 @@ for (const it of items) {
   if (seen.has(s)) throw new Error('Two products would share the web address "' + s + '" (ids ' + seen.get(s) + ' and ' + it.id + ')');
   seen.set(s, it.id); slugOf.set(it, s);
 }
+// Settings typed in the Sheet ("Website Settings" tab) override the config file.
+try {
+  const o = JSON.parse(fs.readFileSync(path.join(repoDir, 'platform', 'settings.json'), 'utf8')) || {}, list = v => String(v).split(',').map(x => x.trim()).filter(Boolean);
+  for (const k of ['ga4MeasurementId', 'gtmContainerId', 'headCode', 'bodyStartCode', 'footerCode', 'hosting']) if (o[k]) cfg[k] = o[k];
+  for (const k of ['googleTagIds', 'googleSiteVerification']) if (o[k]) cfg[k] = list(o[k]);
+  if (o.themeInk || o.themePaper || o.themeFont) cfg.theme = { ...cfg.theme, ...(o.themeInk && { ink: o.themeInk }), ...(o.themePaper && { paper: o.themePaper }), ...(o.themeFont && { font: o.themeFont }) };
+} catch (e) { /* none published */ }
 // hosting: "server" builds one page per product; "static" gives each product a unique # link into the shop instead.
 if (cfg.hosting) cfg.productPages = cfg.hosting === 'server';
 const urlOf = it => cfg.productPages === false ? cfg.siteUrl + '/#pin=' + encodeURIComponent(it.id) : cfg.siteUrl + '/p/' + slugOf.get(it) + '/';
@@ -583,7 +590,7 @@ function pageTop() {
   return `<header class="top"><a class="brand" href="${esc(cfg.siteUrl)}/">${brandInner}</a><nav aria-label="Main"><a href="${esc(cfg.siteUrl)}/${LP}/">All ${WORD}</a>${DIRECTORY.length ? `<a href="${esc(cfg.siteUrl)}/vendors/">Sellers</a>` : ''}<a class="shop" href="${esc(cfg.siteUrl)}/">Open the shop</a></nav></header>`;
 }
 function pageBottom() {
-  const links = [['Returns', cfg.returnPolicyUrl], ['Shipping', cfg.shippingPolicyUrl], ['Privacy', cfg.privacyPolicyUrl], ['Privacy request', policyEnabled ? cfg.siteUrl + '/privacy-request/' : ''], ['Terms', policyEnabled ? cfg.siteUrl + '/terms/' : ''], ['Contact', cfg.contactUrl]].filter(x => x[1]).map(x => `<a href="${esc(x[1])}">${x[0]}</a>`).join('');
+  const links = [['Returns', cfg.returnPolicyUrl], ['Shipping', cfg.shippingPolicyUrl], ['Privacy', cfg.privacyPolicyUrl], ['Seller privacy', policyEnabled ? cfg.siteUrl + '/privacy-vendors/' : ''], ['Privacy request', policyEnabled ? cfg.siteUrl + '/privacy-request/' : ''], ['Terms', policyEnabled ? cfg.siteUrl + '/terms/' : ''], ['Contact', cfg.contactUrl]].filter(x => x[1]).map(x => `<a href="${esc(x[1])}">${x[0]}</a>`).join('');
   return `<footer>${links}<span>&copy; ${new Date().getFullYear()} ${esc(cfg.brandName)}. Order on WhatsApp, we reply with price, size and delivery details.</span></footer>${analyticsSnippet()}${cfg.footerCode || ''}</body></html>`;
 }
 const lqStyle = it => { const e = ENR[it.id], u = e && lqSvgUri(e.lq); return u ? ` style="background:url('${u}') center/cover"` : ''; };
@@ -899,10 +906,20 @@ const griev = () => `<h2>Grievance officer</h2><p>${esc(L.grievanceOfficerName)}
 if (policyEnabled) {
   policyPage('privacy', 'Privacy policy', `<p>This policy explains what personal information ${esc(cfg.brandName)} collects, why, and the choices you have. It is a plain-language summary; ${esc(L.legalName)} is responsible for your information.</p>
 <h2>What we collect</h2>${UL(['When you order: your name, mobile number, delivery address and, if you give it, your email. We use it to process and deliver your order, to send the invoice and to contact you about it.', 'When you browse and say yes to analytics: anonymous information about how the site is used (pages and products viewed, whether an order was started). It does not include your name, phone number, address or email.', 'When you message us on WhatsApp: whatever you choose to send.'])}
+<h2>How you reached us</h2><p>We save on your device the website or advertisement that brought you here (first and latest visit). If you order online, it is stored with your order so we can measure our marketing.</p>
+<h2>Where it is processed</h2><p>We use service providers such as Google and our website host, which may process information outside India.</p>
 <h2>Cookies and advertising</h2><p>With your permission we use Google Analytics to understand how the site is used, and Google AdSense to show ads. You choose when the notice first appears. Declining analytics means we do not load it. You can change your choice any time by clearing this site's data in your browser, and you can ask us to withdraw consent below.</p>
-<h2>Who we share it with</h2>${UL(['The seller you order from, so they can pack and deliver your order.', 'Couriers and payment providers (for example Razorpay) only as needed to deliver and to take payment. We never see or store your card or UPI PIN details.', 'Authorities when the law requires it.'])}${P('We do not sell your personal information.')}
+<h2>Who we share it with</h2>${UL(['The seller you order from, so they can pack and deliver your order.', 'If the seller resells another seller\'s product, the supplier who ships it receives your name, mobile number and delivery address.', 'Couriers and payment providers (for example Razorpay) only as needed to deliver and to take payment. We never see or store your card or UPI PIN details.', 'Authorities when the law requires it.'])}${P('We do not sell your personal information.')}
 <h2>How long we keep it</h2><p>Invoices and order records are kept for as long as tax and accounting law requires. Anonymous analytics are deleted after about 45 days, with only totals kept. Other information is deleted when you ask us to, unless the law says we must keep it.</p>
 <h2>Your rights</h2><p>You can ask us to show you what we hold about you, correct it, delete it, or stop using it. Use the <a href="${esc(cfg.siteUrl)}/privacy-request/">privacy request form</a> or write to us. We reply within ${esc(L.responseDays || 7)} days.</p>${griev()}<h2>Contact</h2>${contactBlock()}`);
+  policyPage('privacy-vendors', 'Privacy policy for sellers', `<p>This policy is for sellers and vendors who register with or use ${esc(cfg.brandName)}. ${esc(L.legalName)} is responsible for your information.</p>
+<h2>What we collect</h2>${UL(['Account: business name, your name, email, mobile number and sign-in records.', 'Business and verification: address, and where you provide them GSTIN, PAN and bank or UPI details.', 'Store: products, stock, prices, orders, invoices and settings, including keys you save for payment or other services.'])}
+<h2>Why we use it</h2>${UL(['To open and run your account and store, list your products, pass you orders, raise invoices and fees, prevent misuse, help you and meet legal duties.'])}
+<h2>What others can see</h2>${P('Your shop name, shop page details, contact details you choose to show and your listed products are public, and catalogue data is published to public website files. Online resellers may list your products. Customer and order details are not published.')}
+<h2>Who we share it with</h2>${UL(['Customers, as needed for their orders and as the law requires of a seller.', 'Service providers such as Google, GitHub or another website host, and payment providers. Some may process data outside India.', 'Authorities when the law requires it.'])}
+<h2>Your duty to shoppers</h2>${P('Use customer details only to complete their orders and support them. Do not sell them or add them to marketing lists without their permission.')}
+<h2>Keeping and removing</h2>${P('We keep records as long as your account is open and as tax and accounting law requires. You can ask to see, correct or delete your information, or close your account. We reply within ' + (L.responseDays || 7) + ' days.')}
+<p><a href="${esc(cfg.siteUrl)}/privacy-request/">Privacy request form</a></p>${griev()}<h2>Contact</h2>${contactBlock()}`);
   policyPage('terms', 'Terms of use', `<p>These terms apply when you use ${esc(cfg.storeUrl)} and ${esc(cfg.siteUrl)}, operated by ${esc(L.legalName)}.</p><h2>Who sells what</h2>${P(cfg.brandName + ' lists ' + WORD + ' from independent sellers. Each product page and seller page shows who the seller is. Prices, availability, delivery time and return terms are set by the seller and shown on the seller page.')}
 <h2>Orders</h2>${UL(['You place an order by paying online or by confirming it with the seller on WhatsApp. An order is accepted when the seller confirms it.', 'Photos are taken by the seller. Colours can look slightly different on different screens.', 'Check size and delivery time with the seller before you pay.'])}
 <h2>Using the site</h2>${P('Do not misuse the site, try to break it, or copy it in bulk. Product photos and descriptions belong to the sellers and to ' + cfg.brandName + '.')}<h2>Complaints</h2>${P('Write to the grievance officer below.')}${griev()}<h2>Contact</h2>${contactBlock()}`);
